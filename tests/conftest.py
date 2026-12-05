@@ -5,8 +5,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
+from app.api.deps import get_llm
 from app.db.base import Base
 from app.db.session import get_session
+from app.llm import FakeLLM
 from app.main import app as fastapi_app
 
 
@@ -27,7 +29,12 @@ def session(engine):
 
 
 @pytest.fixture()
-def client(engine):
+def fake_llm():
+    return FakeLLM(padrao="Abrimos às 18h.")
+
+
+@pytest.fixture()
+def client(engine, fake_llm):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
 
     def _override():
@@ -35,5 +42,6 @@ def client(engine):
             yield s
 
     fastapi_app.dependency_overrides[get_session] = _override
+    fastapi_app.dependency_overrides[get_llm] = lambda: fake_llm
     yield TestClient(fastapi_app)
     fastapi_app.dependency_overrides.clear()
