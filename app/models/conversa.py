@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -21,6 +21,8 @@ class Conversa(Base):
     status: Mapped[StatusConversa] = mapped_column(
         Enum(StatusConversa, name="status_conversa"), default=StatusConversa.bot
     )
+    # respostas seguidas em que o bot não soube responder; 2 = transfere para humano
+    falhas_seguidas: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     atualizada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

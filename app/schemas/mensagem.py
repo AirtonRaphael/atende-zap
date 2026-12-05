@@ -14,6 +14,7 @@ class MensagemEntrada(BaseModel):
 
 class Acao(StrEnum):
     responder = "responder"  # n8n envia `texto` ao cliente
+    transferir = "transferir"  # n8n envia `texto` ao cliente e avisa o atendente
     aguardar_humano = "aguardar_humano"  # conversa com humano: bot não responde
     ignorar = "ignorar"  # mensagem repetida (webhook reenviado)
 
