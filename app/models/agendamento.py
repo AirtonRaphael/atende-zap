@@ -11,7 +11,8 @@ class Agendamento(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"), index=True)
-    google_event_id: Mapped[str | None] = mapped_column(String(128))
-    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    provedor: Mapped[str] = mapped_column(String(20), default="google")  # google | outlook | fake
+    evento_id: Mapped[str | None] = mapped_column(String(255))  # id do evento no provedor
+    inicio: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     fim: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(String(20), default="confirmado")

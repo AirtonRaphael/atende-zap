@@ -18,6 +18,20 @@ class Settings(BaseSettings):
     groq_url: str = "https://api.groq.com/openai/v1"
     groq_model: str = "llama-3.1-8b-instant"
 
+    # Agenda: google | outlook | fake
+    calendar_provider: str = "fake"
+    agenda_fuso: str = "America/Sao_Paulo"
+    agenda_duracao_min: int = 60
+    agenda_max_dias: int = 60
+
+    google_calendar_id: str = "primary"
+    google_service_account_file: str = ""
+
+    outlook_tenant_id: str = ""
+    outlook_client_id: str = ""
+    outlook_client_secret: str = ""
+    outlook_usuario: str = ""  # e-mail da caixa cuja agenda recebe os eventos
+
     # Painel (HTTP Basic). Sem senha configurada, o painel fica bloqueado.
     painel_usuario: str = "admin"
     painel_senha: str = ""

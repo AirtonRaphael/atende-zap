@@ -6,3 +6,6 @@ __pycache__/
 *.egg-info/
 .coverage
 htmlcov/
+# credenciais de conta de serviço
+*service-account*.json
+credenciais/

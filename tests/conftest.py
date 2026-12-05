@@ -5,9 +5,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
-from app.api.deps import get_llm
+from app.api.deps import get_calendario, get_llm
 from app.db.base import Base
 from app.db.session import get_session
+from app.integrations.calendario import FakeCalendar
 from app.llm import FakeLLM
 from app.main import app as fastapi_app
 
@@ -34,7 +35,12 @@ def fake_llm():
 
 
 @pytest.fixture()
-def client(engine, fake_llm):
+def fake_cal():
+    return FakeCalendar()
+
+
+@pytest.fixture()
+def client(engine, fake_llm, fake_cal):
     factory = sessionmaker(bind=engine, expire_on_commit=False)
 
     def _override():
@@ -43,5 +49,6 @@ def client(engine, fake_llm):
 
     fastapi_app.dependency_overrides[get_session] = _override
     fastapi_app.dependency_overrides[get_llm] = lambda: fake_llm
+    fastapi_app.dependency_overrides[get_calendario] = lambda: fake_cal
     yield TestClient(fastapi_app)
     fastapi_app.dependency_overrides.clear()
