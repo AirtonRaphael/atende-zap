@@ -1,5 +1,7 @@
 # n8n: webhook do WhatsApp
 
+Para aprender o fluxo nó a nó e testar à mão, veja [docs/guia-n8n.md](../docs/guia-n8n.md).
+
 O n8n cuida só de I/O: recebe o webhook da Meta, chama a API e envia a resposta.
 A regra de negócio fica no FastAPI.
 
