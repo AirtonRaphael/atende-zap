@@ -1,0 +1,36 @@
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "000000000000000",
+      "changes": [
+        {
+          "field": "messages",
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "15550000000", "phone_number_id": "100000000000000" },
+            "contacts": [
+              { "profile": { "name": "Ana" }, "wa_id": "5511900000001" },
+              { "profile": { "name": "Bruno" }, "wa_id": "5511900000002" }
+            ],
+            "messages": [
+              {
+                "from": "5511900000001", "id": "wamid.A1", "timestamp": "1765000002",
+                "type": "interactive",
+                "interactive": { "type": "button_reply", "button_reply": { "id": "b1", "title": "Ver cardápio" } }
+              },
+              {
+                "from": "5511900000002", "id": "wamid.B1", "timestamp": "1765000003",
+                "type": "audio", "audio": { "id": "media1", "mime_type": "audio/ogg" }
+              },
+              {
+                "from": "5511900000002", "id": "wamid.B2", "timestamp": "1765000004",
+                "type": "text", "text": { "body": "   " }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

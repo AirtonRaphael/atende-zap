@@ -29,7 +29,29 @@ services:
     environment:
       N8N_HOST: localhost
       WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
-    volumes: ["n8ndata:/home/node/.n8n", "./n8n/workflows:/workflows"]
+      GENERIC_TIMEZONE: America/Sao_Paulo
+      # o workflow lê a config por $env e usa crypto para validar a assinatura da Meta
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      NODE_FUNCTION_ALLOW_BUILTIN: crypto
+      API_URL: http://api:8000
+      API_TOKEN: ${API_TOKEN}
+      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN}
+      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v23.0}
+      ATENDENTE_TELEFONE: ${ATENDENTE_TELEFONE:-}
+      PAINEL_URL: ${PAINEL_URL:-http://localhost:8000}
+    volumes: ["n8ndata:/home/node/.n8n", "./n8n/workflows:/workflows:ro"]
+    depends_on: [api]
+
+  # Túnel HTTPS grátis para a Meta alcançar o webhook em dev: docker compose --profile tunel up
+  # A URL pública (https://xxxx.trycloudflare.com) aparece no log deste serviço.
+  tunel:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://n8n:5678
+    profiles: ["tunel"]
+    depends_on: [n8n]
 
   ollama:
     image: ollama/ollama:latest

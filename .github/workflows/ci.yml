@@ -10,3 +10,7 @@ jobs:
       - run: pip install -e ".[dev]"
       - run: ruff check .
       - run: pytest
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+      - run: node --test n8n/test/
+      - run: python scripts/gerar_workflow.py --check
