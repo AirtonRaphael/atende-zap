@@ -1,0 +1,89 @@
+:root {
+  --fundo: #f6f7f5;
+  --cartao: #ffffff;
+  --texto: #1d2420;
+  --suave: #5f6b64;
+  --borda: #dfe4e0;
+  --verde: #1f7a4d;
+  --verde-claro: #e3f3ea;
+  --ambar: #9a5b00;
+  --ambar-claro: #fdf0d9;
+  --cinza-claro: #eceeed;
+  --raio: 10px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--texto);
+  background: var(--fundo);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: inherit; }
+main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+
+.topo { background: var(--texto); color: #fff; padding: 14px 16px; }
+.marca { display: block; max-width: 880px; margin: 0 auto; font-weight: 600; text-decoration: none; }
+.marca span { font-weight: 400; opacity: .7; }
+
+.filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.filtro {
+  text-decoration: none; padding: 6px 12px; border: 1px solid var(--borda);
+  border-radius: 999px; background: var(--cartao); font-size: 14px;
+}
+.filtro.ativo { background: var(--texto); color: #fff; border-color: var(--texto); }
+.contagem { opacity: .65; margin-left: 2px; font-variant-numeric: tabular-nums; }
+
+.conversas { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+.conversa {
+  display: grid; grid-template-columns: 76px 180px 1fr auto; gap: 12px; align-items: center;
+  padding: 12px 14px; background: var(--cartao); border: 1px solid var(--borda);
+  border-radius: var(--raio); text-decoration: none;
+}
+.conversa:hover, .conversa:focus-visible { border-color: var(--texto); }
+.quem { display: flex; flex-direction: column; min-width: 0; }
+.tel { color: var(--suave); font-size: 13px; font-variant-numeric: tabular-nums; margin: 0; }
+.previa { color: var(--suave); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.previa em { font-style: normal; font-weight: 600; }
+time { color: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.status {
+  display: inline-block; text-align: center; font-size: 12px; font-weight: 600;
+  padding: 3px 8px; border-radius: 999px; text-transform: uppercase; letter-spacing: .03em;
+}
+.status-bot { background: var(--verde-claro); color: var(--verde); }
+.status-humano { background: var(--ambar-claro); color: var(--ambar); }
+.status-fechada { background: var(--cinza-claro); color: var(--suave); }
+
+.voltar { color: var(--suave); text-decoration: none; font-size: 14px; }
+.cabecalho { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 12px; }
+.cabecalho h1 { margin: 0; font-size: 22px; }
+.acoes { display: flex; gap: 12px; align-items: center; }
+.acoes form { margin: 0; }
+button {
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; padding: 8px 14px;
+  border-radius: 8px; border: 1px solid var(--verde); background: var(--verde); color: #fff;
+}
+button:hover { filter: brightness(1.1); }
+.aviso {
+  background: var(--ambar-claro); color: var(--ambar); padding: 10px 14px;
+  border-radius: var(--raio); font-size: 14px;
+}
+
+.historico { list-style: none; padding: 0; margin: 20px 0 0; display: flex; flex-direction: column; gap: 10px; }
+.msg {
+  max-width: 75%; padding: 10px 14px; border-radius: 14px; background: var(--cartao);
+  border: 1px solid var(--borda);
+}
+.msg p { margin: 4px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg .autor { font-size: 12px; font-weight: 600; color: var(--suave); }
+.msg-cliente { align-self: flex-start; border-bottom-left-radius: 4px; }
+.msg-bot { align-self: flex-end; background: var(--verde-claro); border-color: transparent; border-bottom-right-radius: 4px; }
+.msg-humano { align-self: flex-end; background: var(--ambar-claro); border-color: transparent; border-bottom-right-radius: 4px; }
+
+.vazio, .nota { color: var(--suave); }
+.nota { font-size: 12px; margin-top: 24px; }
+
+@media (max-width: 640px) {
+  .conversa { grid-template-columns: 1fr auto; }
+  .conversa .status { grid-column: 1 / -1; justify-self: start; }
+  .previa { grid-column: 1 / -1; }
+  .msg { max-width: 90%; }
+}

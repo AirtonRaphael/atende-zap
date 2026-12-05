@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block head %}<meta http-equiv="refresh" content="15">{% endblock %}
+{% block titulo %}Conversas{% endblock %}
+{% block conteudo %}
+<nav class="filtros" aria-label="Filtrar por status">
+  {% for chave, rotulo in [("todas", "Todas"), ("humano", "Com humano"), ("bot", "Com bot"), ("fechada", "Fechadas")] %}
+  <a href="/painel{% if chave != 'todas' %}?status={{ chave }}{% endif %}"
+     class="filtro{% if filtro == chave %} ativo{% endif %}"
+     {% if filtro == chave %}aria-current="page"{% endif %}>
+    {{ rotulo }} <span class="contagem">{{ contagens[chave] }}</span>
+  </a>
+  {% endfor %}
+</nav>
+
+{% if conversas %}
+<ul class="conversas">
+  {% for item in conversas %}
+  {% set c = item.conversa %}
+  <li>
+    <a class="conversa" href="/painel/conversas/{{ c.id }}">
+      <span class="status status-{{ c.status.value }}">{{ c.status.value }}</span>
+      <span class="quem">
+        <strong>{{ item.cliente.nome or "Sem nome" }}</strong>
+        <span class="tel">{{ item.cliente.telefone }}</span>
+      </span>
+      <span class="previa">
+        {% if item.ultima %}{% if item.ultima.origem.value != "cliente" %}<em>{{ item.ultima.origem.value }}:</em> {% endif %}{{ item.ultima.texto | truncate(90) }}{% endif %}
+      </span>
+      <time datetime="{{ c.atualizada_em.isoformat() }}">{{ c.atualizada_em.strftime("%d/%m %H:%M") }}</time>
+    </a>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<p class="vazio">Nenhuma conversa {% if filtro != "todas" %}neste filtro{% else %}ainda{% endif %}.</p>
+{% endif %}
+<p class="nota">Atualiza sozinho a cada 15 segundos.</p>
+{% endblock %}

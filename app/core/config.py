@@ -18,5 +18,10 @@ class Settings(BaseSettings):
     groq_url: str = "https://api.groq.com/openai/v1"
     groq_model: str = "llama-3.1-8b-instant"
 
+    # Painel (HTTP Basic). Sem senha configurada, o painel fica bloqueado.
+    painel_usuario: str = "admin"
+    painel_senha: str = ""
+    negocio_nome: str = "Pizzaria Bella Massa"
+
 
 settings = Settings()

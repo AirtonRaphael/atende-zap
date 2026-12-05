@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block titulo %}{{ cliente.nome or cliente.telefone }}{% endblock %}
+{% block conteudo %}
+<p><a class="voltar" href="/painel">← Conversas</a></p>
+
+<section class="cabecalho">
+  <div>
+    <h1>{{ cliente.nome or "Sem nome" }}</h1>
+    <p class="tel">{{ cliente.telefone }}</p>
+  </div>
+  <div class="acoes">
+    <span class="status status-{{ conversa.status.value }}">{{ conversa.status.value }}</span>
+    {% if conversa.status.value == "humano" %}
+    <form method="post" action="/painel/conversas/{{ conversa.id }}/devolver-bot">
+      <button type="submit">Devolver para o bot</button>
+    </form>
+    {% endif %}
+  </div>
+</section>
+
+{% if conversa.status.value == "humano" %}
+<p class="aviso">O bot está pausado nesta conversa. Responda pelo WhatsApp e devolva para o bot ao terminar.</p>
+{% endif %}
+
+<ol class="historico">
+  {% for m in mensagens %}
+  <li class="msg msg-{{ m.origem.value }}">
+    <span class="autor">{{ {"cliente": "Cliente", "bot": "Bot", "humano": "Atendente"}[m.origem.value] }}</span>
+    <p>{{ m.texto }}</p>
+    <time datetime="{{ m.criado_em.isoformat() }}">{{ m.criado_em.strftime("%d/%m %H:%M") }}</time>
+  </li>
+  {% else %}
+  <li class="vazio">Sem mensagens.</li>
+  {% endfor %}
+</ol>
+{% endblock %}
