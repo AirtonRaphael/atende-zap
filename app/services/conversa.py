@@ -11,6 +11,7 @@ from app.models.conversa import StatusConversa
 from app.models.mensagem import Direcao, Origem
 from app.schemas.mensagem import Acao, MensagemEntrada, MensagemSaida
 from app.services import faq, handoff
+from app.services.clientes import obter_cliente
 
 log = logging.getLogger(__name__)
 
@@ -27,17 +28,6 @@ RESPOSTA_ERRO_LLM = (
 def ja_processada(session: Session, wa_message_id: str) -> bool:
     stmt = select(Mensagem.id).where(Mensagem.wa_message_id == wa_message_id)
     return session.scalar(stmt) is not None
-
-
-def obter_cliente(session: Session, telefone: str, nome: str | None) -> Cliente:
-    cliente = session.scalar(select(Cliente).where(Cliente.telefone == telefone))
-    if cliente is None:
-        cliente = Cliente(telefone=telefone, nome=nome)
-        session.add(cliente)
-        session.flush()
-    elif nome and not cliente.nome:
-        cliente.nome = nome
-    return cliente
 
 
 def obter_conversa_aberta(session: Session, cliente: Cliente) -> Conversa:

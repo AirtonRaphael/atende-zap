@@ -1,5 +1,6 @@
 """Agendamento: valida o horário, checa conflito local e no provedor, cria o evento."""
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient
 from app.models import Agendamento, Cliente
-from app.services.conversa import obter_cliente
+from app.services.clientes import obter_cliente
 
 STATUS_CONFIRMADO = "confirmado"
 
@@ -77,6 +78,44 @@ def agendar(
     session.add(agendamento)
     session.commit()
     return agendamento, cliente
+
+
+def _hora(valor: str) -> time:
+    h, m = valor.strip().split(":")
+    return time(int(h), int(m))
+
+
+def horarios_livres(
+    session: Session,
+    calendario: CalendarClient,
+    dia: date,
+    agora: datetime | None = None,
+) -> list[datetime]:
+    """Inícios livres do dia (no fuso da agenda), de passo `agenda_duracao_min`."""
+    fuso = ZoneInfo(settings.agenda_fuso)
+    agora = (agora or datetime.now(UTC)).astimezone(fuso)
+    dias_abertos = {int(d) for d in settings.agenda_dias.split(",") if d.strip()}
+    if (
+        dia.weekday() not in dias_abertos
+        or dia < agora.date()
+        or dia > (agora + timedelta(days=settings.agenda_max_dias)).date()
+    ):
+        return []
+
+    passo = timedelta(minutes=settings.agenda_duracao_min)
+    fecha = datetime.combine(dia, _hora(settings.agenda_fecha), tzinfo=fuso)
+    inicio = datetime.combine(dia, _hora(settings.agenda_abre), tzinfo=fuso)
+    livres: list[datetime] = []
+    while inicio + passo <= fecha:
+        fim = inicio + passo
+        if (
+            inicio > agora
+            and not conflito_local(session, inicio.astimezone(UTC), fim.astimezone(UTC))
+            and calendario.livre(inicio, fim)
+        ):
+            livres.append(inicio)
+        inicio = fim
+    return livres
 
 
 def listar(

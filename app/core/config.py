@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     agenda_fuso: str = "America/Sao_Paulo"
     agenda_duracao_min: int = 60
     agenda_max_dias: int = 60
+    agenda_abre: str = "09:00"
+    agenda_fecha: str = "18:00"
+    agenda_dias: str = "0,1,2,3,4,5"  # segunda=0, como date.weekday()
 
     google_calendar_id: str = "primary"
     google_service_account_file: str = ""
