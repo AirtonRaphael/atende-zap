@@ -18,6 +18,31 @@ def _texto(conteudo: Any) -> str:
     return conteudo if isinstance(conteudo, str) else json.dumps(conteudo, ensure_ascii=False)
 
 
+def _blocos_assistant(m: dict[str, Any]) -> list[dict[str, Any]]:
+    """Mensagem assistant no formato OpenAI (sem blocos brutos) -> blocos text/tool_use."""
+    blocos: list[dict[str, Any]] = []
+    conteudo = m.get("content")
+    if isinstance(conteudo, str) and conteudo.strip():
+        blocos.append({"type": "text", "text": conteudo})
+    for tc in m.get("tool_calls") or []:
+        fn = tc.get("function") or {}
+        args = fn.get("arguments") or {}
+        if isinstance(args, str):
+            try:
+                args = json.loads(args or "{}")
+            except ValueError:
+                args = {}
+        blocos.append(
+            {
+                "type": "tool_use",
+                "id": tc.get("id"),
+                "name": fn.get("name"),
+                "input": args if isinstance(args, dict) else {},
+            }
+        )
+    return blocos
+
+
 def _converter(mensagens: Mensagens) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Histórico OpenAI -> (blocos `system`, mensagens Anthropic)."""
     system: list[dict[str, Any]] = []
@@ -47,12 +72,18 @@ def _converter(mensagens: Mensagens) -> tuple[list[dict[str, Any]], list[dict[st
                 bloco["cache_control"] = {"type": "ephemeral"}
             system.append(bloco)
         elif papel == "user":
-            saida.append({"role": "user", "content": _texto(m.get("content"))})
+            texto = _texto(m.get("content") or "")
+            if texto.strip():
+                saida.append({"role": "user", "content": texto})
         elif papel == "assistant":
             if m.get("_anthropic"):
                 saida.append({"role": "assistant", "content": m["_anthropic"]})
-            else:
-                saida.append({"role": "assistant", "content": _texto(m.get("content") or "")})
+                continue
+            blocos = _blocos_assistant(m)
+            if len(blocos) == 1 and blocos[0]["type"] == "text":
+                saida.append({"role": "assistant", "content": blocos[0]["text"]})
+            elif blocos:
+                saida.append({"role": "assistant", "content": blocos})
     descarregar()
     return system, saida
 
@@ -143,8 +174,10 @@ class AnthropicLLM:
             "_anthropic": blocos,
         }
         u = resp.usage
+        # input_tokens exclui escrita de cache, que é cobrada: soma na entrada.
+        entrada = (u.input_tokens or 0) + (getattr(u, "cache_creation_input_tokens", 0) or 0)
         consumo = Consumo(
-            u.input_tokens or 0, u.output_tokens or 0, getattr(u, "cache_read_input_tokens", 0) or 0
+            entrada, u.output_tokens or 0, getattr(u, "cache_read_input_tokens", 0) or 0
         )
         return RespostaLLM(texto, chamadas, mensagem, consumo)
 

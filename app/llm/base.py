@@ -25,7 +25,7 @@ class Provedor(StrEnum):
 
 @dataclass(frozen=True)
 class Consumo:
-    entrada: int = 0  # tokens de entrada cobrados (sem os lidos do cache)
+    entrada: int = 0  # tokens de entrada cobrados (inclui escrita de cache; sem os lidos do cache)
     saida: int = 0
     cache: int = 0  # tokens de entrada lidos do cache
 

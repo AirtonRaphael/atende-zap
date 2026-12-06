@@ -53,7 +53,10 @@ def test_converte_historico_e_ferramentas():
         {"role": "system", "content": "regras"},
         {"role": "system", "content": "agora"},
         {"role": "user", "content": "oi"},
-        {"role": "assistant", "content": None, "tool_calls": []},
+        {"role": "assistant", "content": None, "tool_calls": [
+            {"id": "a", "type": "function", "function": {"name": "f", "arguments": '{"x": 1}'}},
+            {"id": "b", "type": "function", "function": {"name": "g", "arguments": {"y": 2}}},
+        ]},
         {"role": "tool", "tool_call_id": "a", "content": "1"},
         {"role": "tool", "tool_call_id": "b", "content": "2"},
     ]
@@ -63,19 +66,50 @@ def test_converte_historico_e_ferramentas():
         {"type": "text", "text": "regras", "cache_control": {"type": "ephemeral"}},
         {"type": "text", "text": "agora"},
     ]
-    assert k["messages"][-1] == {
-        "role": "user",
-        "content": [
+    assert k["messages"] == [
+        {"role": "user", "content": "oi"},
+        {"role": "assistant", "content": [
+            {"type": "tool_use", "id": "a", "name": "f", "input": {"x": 1}},
+            {"type": "tool_use", "id": "b", "name": "g", "input": {"y": 2}},
+        ]},
+        {"role": "user", "content": [
             {"type": "tool_result", "tool_use_id": "a", "content": "1"},
             {"type": "tool_result", "tool_use_id": "b", "content": "2"},
-        ],
-    }
-    assert len(k["messages"]) == 3
+        ]},
+    ]
     assert k["tools"] == [{"name": "f", "description": "d",
                            "input_schema": {"type": "object", "properties": {}}}]
     assert "temperature" not in k
     assert k["output_config"] == {"effort": "low"}
     assert k["max_tokens"] == 4000
+
+
+def test_assistant_com_texto_e_chamadas_sem_blocos_brutos():
+    _, msgs = _converter([
+        {"role": "assistant", "content": "um momento", "tool_calls": [
+            {"id": "a", "function": {"name": "f", "arguments": ""}}]},
+    ])
+    assert msgs == [{"role": "assistant", "content": [
+        {"type": "text", "text": "um momento"},
+        {"type": "tool_use", "id": "a", "name": "f", "input": {}},
+    ]}]
+
+
+def test_pula_mensagens_vazias():
+    _, msgs = _converter([
+        {"role": "user", "content": "  "},
+        {"role": "assistant", "content": None},
+        {"role": "assistant", "content": "", "tool_calls": []},
+        {"role": "user", "content": "oi"},
+    ])
+    assert msgs == [{"role": "user", "content": "oi"}]
+
+
+def test_consumo_soma_escrita_de_cache_na_entrada():
+    usage = {"input_tokens": 20, "output_tokens": 7, "cache_read_input_tokens": 800,
+             "cache_creation_input_tokens": 300}
+    llm, _ = _llm(_msg(TEXTO, usage=usage))
+    assert llm.conversar([{"role": "user", "content": "oi"}], []).consumo == Consumo(320, 7, 800)
 
 
 BLOCOS = [
