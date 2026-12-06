@@ -20,8 +20,19 @@ PALAVRAS_CHAVE = frozenset({"atendente", "humano", "humana", "operador", "operad
 # Pedido explícito: "falar com alguém/uma pessoa/gente de verdade", "me liga", etc.
 PEDIDO_EXPLICITO = re.compile(
     r"\b(falar|conversar|atendimento)\s+com\s+(alguem|uma pessoa|pessoa|gente|um ser humano)\b"
+    r"|\b(passa|passe|transfere|transfira|encaminha|encaminhe)\b.{0,15}"
+    r"\bpara (alguem|uma pessoa|pessoa|um ser humano)\b"
     r"|\bpessoa de verdade\b"
     r"|\bnao (quero|gosto de) (falar com )?(robo|bot|maquina)\b"
+)
+
+# Pergunta de identidade ("você é humano?", "tô falando com um atendente?"): não é pedido de
+# transferência, vai para o agente, que responde com a verdade.
+_ALVO = r"(?:humano|humana|ser humano|pessoa|atendente|robo|bot|maquina|gente|ia)\b"
+PERGUNTA_IDENTIDADE = re.compile(
+    rf"^\W*(?:(?:voce|vc|tu)\s+)?(?:e|eh|so)\s+(?:um |uma |o |a )?{_ALVO}"
+    rf"|^\W*isso\s+(?:e|eh)\s+(?:um |uma |o |a )?{_ALVO}"
+    rf"|^\W*(?:to|tou|estou|esta|estao)\s+falando\s+com\s+(?:um |uma |o |a )?{_ALVO}"
 )
 
 TEXTO_TRANSFERENCIA = "Só um instante, já te respondo."
@@ -30,6 +41,8 @@ TEXTO_TRANSFERENCIA_PEDIDO = "Claro! Só um instante, já te respondo."
 
 def pediu_humano(texto: str) -> bool:
     norm = normalizar(texto)
+    if PERGUNTA_IDENTIDADE.search(norm):
+        return False
     palavras = set(re.findall(r"[a-z]+", norm))
     return bool(palavras & PALAVRAS_CHAVE) or bool(PEDIDO_EXPLICITO.search(norm))
 

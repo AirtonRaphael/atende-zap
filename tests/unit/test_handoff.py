@@ -16,6 +16,8 @@ from app.services import handoff
         "posso conversar com uma pessoa?",
         "tem pessoa de verdade aí?",
         "não quero falar com robô",
+        "me passa para uma pessoa",
+        "quero falar com um atendente?",
     ],
 )
 def test_pediu_humano(texto):
@@ -29,6 +31,11 @@ def test_pediu_humano(texto):
         "reserva para 4 pessoas",
         "pizza de calabresa",
         "atende no domingo?",  # 'atende' não é 'atendente'
+        "você é humano?",  # pergunta de identidade vai para o agente, não é pedido
+        "tô falando com um atendente?",
+        "estou falando com uma pessoa?",
+        "é uma pessoa de verdade?",
+        "Vc é um robô?",
         "",
     ],
 )

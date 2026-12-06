@@ -150,7 +150,7 @@ def test_consultar_abre_galho(session, fake_cal):
     assert r == {
         "caminho": "Serviços",
         "conteudo": "Atendemos com hora marcada.",
-        "subtopicos": ["Limpeza de pele", "Massagem"],
+        "subtopicos": ["Serviços > Limpeza de pele", "Serviços > Massagem"],
     }
     r = _run(
         _ctx(session, fake_cal), "consultar_informacoes", {"caminho": "Serviços > Massagem"}

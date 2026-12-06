@@ -10,7 +10,7 @@ de ser implementado.
 
 ## 1. Base multi-tenant
 
-- `tenant_id` em todas as tabelas: clientes, conversas, mensagens, FAQ, agendamentos e configuração
+- `tenant_id` em todas as tabelas: clientes, conversas, mensagens, base de conhecimento, agendamentos e configuração
   (a tabela `configuracao` deixa de ter linha única e passa a ter uma linha por assinante).
 - Cadastro e login de assinante (e-mail e senha, sessão), no lugar do HTTP Basic com usuário único.
   Cada assinante só enxerga os próprios dados.
@@ -25,7 +25,7 @@ Com isso já dá para vender aos primeiros assinantes, com configuração manual
 ## 2. Agente LLM por assinante
 
 O plano `docs/superpowers/plans/2026-12-05-agente-llm.md` (em andamento) continua válido: o agente
-é o mesmo para todos, mas nome do negócio, FAQ, horários e agenda passam a vir do assinante.
+é o mesmo para todos, mas nome do negócio, base de conhecimento, horários e agenda passam a vir do assinante.
 
 ## 3. Assinatura e cobrança
 

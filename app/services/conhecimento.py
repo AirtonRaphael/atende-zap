@@ -40,6 +40,11 @@ def normalizar(texto: str) -> str:
     return sem_acento.lower()
 
 
+def limpar_titulo(titulo: str) -> str:
+    """Título sem o separador de caminho (">"), que impediria abrir o nó."""
+    return titulo.replace(">", "-").strip()[:120]
+
+
 def _profundidade(nos: list[No]) -> int:
     return 1 + max((_profundidade(n.filhos) for n in nos), default=0) if nos else 0
 
@@ -61,7 +66,7 @@ def ler(session: Session, versao: str) -> list[No]:
 def _gravar(session: Session, versao: str, nos: list[No], pai_id: int | None) -> None:
     for ordem, no in enumerate(nos):
         linha = NoConhecimento(
-            versao=versao, pai_id=pai_id, titulo=no.titulo[:120], conteudo=no.conteudo,
+            versao=versao, pai_id=pai_id, titulo=limpar_titulo(no.titulo), conteudo=no.conteudo,
             ordem=ordem,
         )
         session.add(linha)
@@ -108,7 +113,7 @@ def editar_no(session: Session, no_id: int, titulo: str, conteudo: str) -> None:
     linha = session.get(NoConhecimento, no_id)
     if linha is None or linha.versao != RASCUNHO:
         raise ValueError("Só dá para editar nós do rascunho.")
-    linha.titulo = titulo.strip()[:120]
+    linha.titulo = limpar_titulo(titulo)
     linha.conteudo = conteudo
     configuracao.obter(session).arvore_editada = True
     session.commit()

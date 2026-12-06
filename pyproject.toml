@@ -1,7 +1,7 @@
 [project]
 name = "atendente-whatsapp"
 version = "0.1.0"
-description = "Atendente de WhatsApp com IA: FAQ, agenda e transferência para humano"
+description = "Atendente de WhatsApp com IA: base de conhecimento, agenda e transferência para humano"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115",

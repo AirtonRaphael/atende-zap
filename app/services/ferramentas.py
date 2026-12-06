@@ -145,10 +145,11 @@ def _consultar_informacoes(ctx: Contexto, args: dict) -> dict:
         }
     partes = [p.strip() for p in caminho.split(conhecimento.SEPARADOR.strip()) if p.strip()]
     normal = conhecimento.SEPARADOR.join(conhecimento.normalizar(p) for p in partes)
+    canonico = por_normalizado.get(normal, caminho)
     return {
-        "caminho": por_normalizado.get(normal, caminho),
+        "caminho": canonico,
         "conteudo": no.conteudo,
-        "subtopicos": [f.titulo for f in no.filhos],
+        "subtopicos": [canonico + conhecimento.SEPARADOR + f.titulo for f in no.filhos],
     }
 
 

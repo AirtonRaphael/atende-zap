@@ -83,7 +83,7 @@ def _converter(itens: Any, nivel: int) -> list[No]:
         if not isinstance(conteudo, str):
             raise OrganizacaoInvalida("Formato inesperado na árvore.")
         filhos = _converter(item.get("filhos") or [], nivel + 1)
-        nos.append(No(titulo.strip(), conteudo.strip(), filhos))
+        nos.append(No(conhecimento.limpar_titulo(titulo), conteudo.strip(), filhos))
     return nos
 
 

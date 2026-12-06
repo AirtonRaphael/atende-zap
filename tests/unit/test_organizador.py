@@ -98,3 +98,11 @@ def test_tres_niveis_com_folhas_filhos_vazio_passa():
         {"titulo": "C", "conteudo": "x", "filhos": []}]}]}]
     res = organizador.organizar(FakeLLM([_json(arvore)]), "x")
     assert res.nos[0].filhos[0].filhos[0].titulo == "C"
+
+
+def test_titulo_com_separador_e_substituido():
+    r = organizador.organizar(
+        FakeLLM([_json([{"titulo": "Pizza > Doce", "conteudo": "R$ 40", "filhos": []}])]),
+        "Pizza > Doce R$ 40",
+    )
+    assert r.nos[0].titulo == "Pizza - Doce"

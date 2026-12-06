@@ -49,7 +49,7 @@ def test_falha_intercalada_com_acerto_nao_transfere(client, fake_llm):
 
 
 def test_pergunta_fora_das_informacoes_nao_conta_como_falha(client):
-    # o agente sempre conversa: sem item no FAQ não é falha
+    # o agente sempre conversa: sem a informação na base não é falha
     _msg(client, "w1", "qual a capital da França?")
     assert _msg(client, "w2", "e da Itália?")["acao"] == "responder"
 

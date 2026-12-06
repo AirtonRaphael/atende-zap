@@ -142,3 +142,13 @@ def test_migracao_converte_faq_em_informacoes_texto(tmp_path, monkeypatch):
     with eng.connect() as c:
         assert c.execute(text("SELECT count(*) FROM faq")).scalar() == 0
     eng.dispose()
+
+
+def test_titulo_com_separador_e_substituido_e_abre(session):
+    conhecimento.substituir(session, RASCUNHO, [No("Pizza > Doce", "c", [No("A > B", "x")])])
+    arvore = conhecimento.ler(session, RASCUNHO)
+    assert arvore[0].titulo == "Pizza - Doce"
+    assert conhecimento.abrir(arvore, "Pizza - Doce > A - B").conteudo == "x"
+    linha = session.scalars(select(NoConhecimento).where(NoConhecimento.titulo == "A - B")).one()
+    conhecimento.editar_no(session, linha.id, "C > D", "y")
+    assert conhecimento.ler(session, RASCUNHO)[0].filhos[0].titulo == "C - D"
