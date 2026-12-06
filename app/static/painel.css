@@ -109,3 +109,8 @@ input {
 .aviso.erro { background: #fbe4e1; color: #a12a1e; }
 .copiavel { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: end; }
 .copiavel label { grid-column: 1 / -1; }
+
+/* Configurações: textos de ajuda dos campos */
+.cartao .nota, h1 + .nota { margin-top: 0; font-size: 13px; line-height: 1.5; }
+.cartao small { line-height: 1.5; }
+.copiavel small { grid-column: 1 / -1; color: var(--suave); font-size: 12px; }
