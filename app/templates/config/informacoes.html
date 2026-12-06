@@ -1,0 +1,92 @@
+{% extends "configuracoes.html" %}
+
+{% macro arvore_leitura(nos) %}
+<ul class="arvore">
+  {% for no in nos %}
+  <li>
+    <strong>{{ no.titulo }}</strong>
+    {% if no.conteudo %}<p>{{ no.conteudo }}</p>{% endif %}
+    {% if no.filhos %}{{ arvore_leitura(no.filhos) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% macro arvore_edicao(nos) %}
+<ul class="arvore">
+  {% for no in nos %}
+  <li>
+    <form method="post" action="/painel/configuracoes/informacoes/nos/{{ no.id }}" class="no">
+      <label>Título
+        <input name="titulo" value="{{ no.titulo }}" required maxlength="120">
+      </label>
+      <label>Conteúdo
+        <textarea name="conteudo" rows="3">{{ no.conteudo }}</textarea>
+      </label>
+      <button type="submit">Salvar tópico</button>
+    </form>
+    {% if no.filhos %}{{ arvore_edicao(no.filhos) }}{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% endmacro %}
+
+{% block aba %}
+<section class="cartao">
+  <h2>Informações do negócio</h2>
+  <form method="post" action="/painel/configuracoes/informacoes" class="texto-livre">
+    <label for="informacoes-texto">Texto livre</label>
+    <textarea id="informacoes-texto" name="informacoes_texto" rows="14" maxlength="{{ texto_max }}" placeholder="Cole aqui tudo o que o atendente virtual precisa saber: serviços, preços, horários, endereço, formas de pagamento, regras de cancelamento...">{{ form.informacoes_texto if 'informacoes_texto' in form else cfg.informacoes_texto }}</textarea>
+    <small>Escreva do seu jeito, em até {{ texto_max }} caracteres.<br>
+      <b>Salvar texto</b> só guarda o que você escreveu. <b>Organizar</b> pede à IA para montar a
+      árvore de tópicos a partir do texto e gera um <b>rascunho</b>: o atendente virtual só usa
+      a árvore depois que você clicar em <b>Publicar</b>.</small>
+    <div class="acoes">
+      <button type="submit">Salvar texto</button>
+      <button type="submit" formaction="/painel/configuracoes/informacoes/organizar" class="secundario">Organizar</button>
+    </div>
+  </form>
+</section>
+
+{% if confirmar %}
+<section class="cartao confirmar">
+  <h2>Substituir o rascunho?</h2>
+  <p class="aviso" role="alert">Você fez edições manuais no rascunho. Organizar de novo substitui a árvore do rascunho e essas edições se perdem (a árvore publicada não muda).</p>
+  <form method="post" action="/painel/configuracoes/informacoes/organizar" class="acoes">
+    <input type="hidden" name="confirmar" value="1">
+    <button type="submit">Organizar e substituir o rascunho</button>
+    <a href="/painel/configuracoes/informacoes">Cancelar</a>
+  </form>
+</section>
+{% endif %}
+
+{% if lacunas %}
+<section class="cartao">
+  <h2>O que ainda falta no texto</h2>
+  <ul>{% for l in lacunas %}<li>{{ l }}</li>{% endfor %}</ul>
+</section>
+{% endif %}
+
+{% if rascunho %}
+<section class="cartao">
+  <h2>Rascunho (ainda não publicado)</h2>
+  {% if numeros_ausentes %}
+  <p class="aviso" role="alert"><b>Atenção:</b> estes números estão no seu texto, mas ausentes da árvore: {{ numeros_ausentes | join(", ") }}. Confira preços, horários e telefones antes de publicar.</p>
+  {% endif %}
+  <p class="nota">Edite o que precisar, tópico por tópico, e depois publique.</p>
+  {{ arvore_edicao(rascunho) }}
+  <form method="post" action="/painel/configuracoes/informacoes/publicar" class="acoes">
+    <button type="submit">Publicar</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="cartao">
+  <h2>Árvore publicada (usada pelo atendente virtual)</h2>
+  {% if publicada %}
+  {{ arvore_leitura(publicada) }}
+  {% else %}
+  <p class="vazio">Nada publicado ainda: o atendente virtual não tem informações do negócio e transfere as perguntas sobre ele para uma pessoa.</p>
+  {% endif %}
+</section>
+{% endblock %}

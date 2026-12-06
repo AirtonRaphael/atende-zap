@@ -54,3 +54,28 @@ def test_provedor_invalido_ou_chave_ilegivel_nao_quebra(session, monkeypatch):
     cfg.llm_provedor = "xyz"
     session.commit()
     assert isinstance(get_llm(session), IaNaoConfigurada)
+
+
+def test_organizador_usa_teto_e_prazo_proprios(session, monkeypatch):
+    from app.api.deps import get_llm_organizador
+
+    monkeypatch.setattr(settings, "organizador_max_tokens", 16000)
+    monkeypatch.setattr(settings, "organizador_timeout", 180.0)
+    assert settings.organizador_max_tokens > settings.llm_max_tokens
+    assert settings.organizador_timeout > settings.llm_timeout
+    atualizar(session, Alteracao(llm_provedor="openai", llm_modelo="gpt-x", llm_chave="k"))
+    a = get_llm_organizador(session)
+    assert a.max_tokens == 16000 and a._client.timeout.read == 180.0
+    assert get_llm(session).max_tokens == settings.llm_max_tokens
+    atualizar(
+        session,
+        Alteracao(llm_provedor="anthropic", llm_modelo="claude-haiku-5-5", llm_chave="sk-ant-x"),
+    )
+    b = get_llm_organizador(session)
+    assert b.max_tokens == 16000 and b._client.timeout == 180.0
+
+
+def test_organizador_sem_ia_devolve_ia_nao_configurada(session):
+    from app.api.deps import get_llm_organizador
+
+    assert isinstance(get_llm_organizador(session), IaNaoConfigurada)

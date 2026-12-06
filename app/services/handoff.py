@@ -29,10 +29,12 @@ PEDIDO_EXPLICITO = re.compile(
 # Pergunta de identidade ("você é humano?", "tô falando com um atendente?"): não é pedido de
 # transferência, vai para o agente, que responde com a verdade.
 _ALVO = r"(?:humano|humana|ser humano|pessoa|atendente|robo|bot|maquina|gente|ia)\b"
+# Aceita saudação antes ("oi, você é humano?"), mas só no começo: pedidos reais não casam.
+_SAUDACAO = r"(?:(?:oi+|ola|opa|e ai|eai|bom dia|boa tarde|boa noite)\W*)*"
 PERGUNTA_IDENTIDADE = re.compile(
-    rf"^\W*(?:(?:voce|vc|tu)\s+)?(?:e|eh|so)\s+(?:um |uma |o |a )?{_ALVO}"
-    rf"|^\W*isso\s+(?:e|eh)\s+(?:um |uma |o |a )?{_ALVO}"
-    rf"|^\W*(?:to|tou|estou|esta|estao)\s+falando\s+com\s+(?:um |uma |o |a )?{_ALVO}"
+    rf"^\W*{_SAUDACAO}(?:(?:voce|vc|tu)\s+)?(?:e|eh|so)\s+(?:um |uma |o |a )?{_ALVO}"
+    rf"|^\W*{_SAUDACAO}isso\s+(?:e|eh)\s+(?:um |uma |o |a )?{_ALVO}"
+    rf"|^\W*{_SAUDACAO}(?:to|tou|estou|esta|estao)\s+falando\s+com\s+(?:um |uma |o |a )?{_ALVO}"
 )
 
 TEXTO_TRANSFERENCIA = "Só um instante, já te respondo."

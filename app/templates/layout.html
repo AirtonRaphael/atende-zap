@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block corpo %}
+<div class="painel">
+  <header class="topo-movel">
+    <a class="marca" href="/painel">{{ negocio }}</a>
+    <button type="button" id="alternar-barra" class="alternar" aria-controls="barra" aria-expanded="false">Menu</button>
+  </header>
+  <aside id="barra" class="barra" aria-label="Menu e conversas">
+    <a class="marca" href="/painel">{{ negocio }} <span>· atendimento</span></a>
+    <nav class="links" aria-label="Painel">
+      <a href="/painel"{% if secao == "conversas" %} aria-current="page"{% endif %}>Conversas</a>
+      <a href="/painel/configuracoes"{% if secao == "configuracoes" %} aria-current="page"{% endif %}>Configurações</a>
+    </nav>
+    <ul class="barra-conversas">
+      {% for item in barra %}
+      {% set c = item.conversa %}
+      <li>
+        <a href="/painel/conversas/{{ c.id }}"{% if ativa_id == c.id %} aria-current="page" class="ativa"{% endif %}>
+          <span class="status status-{{ c.status.value }}">{{ c.status.value }}</span>
+          <strong>{{ item.cliente.nome or item.cliente.telefone }}</strong>
+          <time datetime="{{ c.atualizada_em.isoformat() }}">{{ c.atualizada_em.strftime("%d/%m %H:%M") }}</time>
+        </a>
+      </li>
+      {% else %}
+      <li class="vazio">Nenhuma conversa ainda.</li>
+      {% endfor %}
+    </ul>
+  </aside>
+  <main>{% block conteudo %}{% endblock %}</main>
+</div>
+<script>
+(function () {
+  var b = document.getElementById("alternar-barra"), barra = document.getElementById("barra");
+  b.addEventListener("click", function () {
+    var aberta = barra.classList.toggle("aberta");
+    b.setAttribute("aria-expanded", aberta ? "true" : "false");
+  });
+})();
+</script>
+{% endblock %}

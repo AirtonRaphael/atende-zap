@@ -18,6 +18,8 @@ from app.services import handoff
         "não quero falar com robô",
         "me passa para uma pessoa",
         "quero falar com um atendente?",
+        "pode me passar para um atendente?",
+        "oi, quero falar com um atendente",
     ],
 )
 def test_pediu_humano(texto):
@@ -36,6 +38,9 @@ def test_pediu_humano(texto):
         "estou falando com uma pessoa?",
         "é uma pessoa de verdade?",
         "Vc é um robô?",
+        "oi, você é humano?",
+        "olá, tô falando com um atendente?",
+        "Oi! Bom dia, vc é um robô?",
         "",
     ],
 )

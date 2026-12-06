@@ -42,7 +42,8 @@ def test_lista_mostra_conversas_e_filtra(client):
     assert "Abrimos às 18h." in html  # prévia da última mensagem
 
     html = client.get("/painel", params={"status": "humano"}, auth=AUTH).text
-    assert "Bruno" in html and "Ana" not in html
+    principal = html[html.index("<main>") :]  # a barra lateral lista todas as conversas
+    assert "Bruno" in principal and "Ana" not in principal
 
 
 def test_lista_vazia(client):
@@ -90,3 +91,29 @@ def test_404(client):
 def test_css_servido(client):
     r = client.get("/static/painel.css")
     assert r.status_code == 200 and "--verde" in r.text
+
+
+def test_barra_lateral_lista_conversas_com_status_e_hora(client):
+    _msg(client, "w1", "que horas abre?", "5511900000001", nome="Ana")
+    _msg(client, "w2", "atendente", "5511900000002", nome="Bruno")
+    for rota in ("/painel", "/painel/configuracoes/negocio"):
+        html = client.get(rota, auth=AUTH).text
+        barra = html[html.index('<aside') : html.index("</aside>")]
+        assert "Ana" in barra and "Bruno" in barra
+        assert "status-bot" in barra and "status-humano" in barra
+        assert "<time" in barra
+        assert 'href="/painel"' in barra and 'href="/painel/configuracoes"' in barra
+
+
+def test_barra_lateral_no_detalhe_marca_a_conversa_aberta(client):
+    conv = _msg(client, "w1", "oi", nome="Ana")["conversa_id"]
+    html = client.get(f"/painel/conversas/{conv}", auth=AUTH).text
+    assert "<aside" in html and 'aria-current="page"' in html
+
+
+def test_barra_vira_menu_no_celular(client):
+    html = client.get("/painel", auth=AUTH).text
+    assert 'id="alternar-barra"' in html and 'aria-controls="barra"' in html
+    assert 'aria-expanded="false"' in html
+    css = client.get("/static/painel.css").text
+    assert "max-width: 767px" in css

@@ -113,7 +113,10 @@ def editar_no(session: Session, no_id: int, titulo: str, conteudo: str) -> None:
     linha = session.get(NoConhecimento, no_id)
     if linha is None or linha.versao != RASCUNHO:
         raise ValueError("Só dá para editar nós do rascunho.")
-    linha.titulo = limpar_titulo(titulo)
+    novo_titulo = limpar_titulo(titulo)
+    if not novo_titulo:
+        raise ValueError("O título do tópico não pode ficar vazio.")
+    linha.titulo = novo_titulo
     linha.conteudo = conteudo
     configuracao.obter(session).arvore_editada = True
     session.commit()

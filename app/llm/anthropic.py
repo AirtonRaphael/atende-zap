@@ -116,13 +116,14 @@ class AnthropicLLM:
         modelo: str,
         max_tokens: int = 4000,
         client: anthropic.Anthropic | None = None,
+        timeout: float | None = None,
     ) -> None:
         if not api_key and client is None:
             raise LLMError("anthropic: chave não configurada")
         self.modelo = modelo
         self.max_tokens = max_tokens
         self._client = client or anthropic.Anthropic(
-            api_key=api_key, timeout=settings.llm_timeout, max_retries=1
+            api_key=api_key, timeout=timeout or settings.llm_timeout, max_retries=1
         )
 
     def _chamar(

@@ -27,6 +27,21 @@ def get_llm(session: Annotated[Session, Depends(get_session)]) -> LLM:
         return IaNaoConfigurada()
 
 
+def get_llm_organizador(session: Annotated[Session, Depends(get_session)]) -> LLM:
+    """Como `get_llm`, com teto de saída e prazo maiores para o organizador."""
+    cfg = configuracao.obter(session)
+    try:
+        return criar_llm_provedor(
+            Provedor(cfg.llm_provedor),
+            configuracao.llm_chave(cfg),
+            cfg.llm_modelo,
+            max_tokens=settings.organizador_max_tokens,
+            timeout=settings.organizador_timeout,
+        )
+    except (ValueError, LLMError, SegredoIlegivel, ChaveAusente):
+        return IaNaoConfigurada()
+
+
 @lru_cache
 def get_calendario() -> CalendarClient:
     return criar_calendario()

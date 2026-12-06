@@ -8,10 +8,6 @@
   <link rel="stylesheet" href="{{ url_for('static', path='painel.css') }}">
 </head>
 <body>
-  <header class="topo">
-    <a class="marca" href="/painel">{{ negocio }} <span>· atendimento</span></a>
-    <a class="menu" href="/painel/configuracoes">Configurações</a>
-  </header>
-  <main>{% block conteudo %}{% endblock %}</main>
+{% block corpo %}{% endblock %}
 </body>
 </html>

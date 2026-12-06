@@ -15,6 +15,10 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 2000
     # por chamada; o agente ainda tem prazo total (agente.PRAZO_TOTAL_SEG) e o n8n espera 60 s
     llm_timeout: float = 20.0
+    # Organizador das informações do negócio: copia até 30.000 caracteres em JSON, então precisa
+    # de mais saída e mais tempo que uma resposta de atendimento.
+    organizador_max_tokens: int = 16000
+    organizador_timeout: float = 180.0
 
     # Agenda: google | outlook | fake
     calendar_provider: str = "fake"

@@ -1,0 +1,18 @@
+{% extends "configuracoes.html" %}
+{% block aba %}
+<form method="post" action="/painel/configuracoes/negocio" class="cartao" autocomplete="off">
+  <h2>Negócio</h2>
+  <label>Nome do negócio
+    <input name="negocio_nome" value="{{ form.negocio_nome if 'negocio_nome' in form else cfg.negocio_nome }}" required maxlength="120">
+    <small>Nome do negócio que o assistente usa nas respostas ao cliente. Ex.: Pizzaria Bella Massa.</small>
+  </label>
+  <label>Telefone do atendente
+    <input name="atendente_telefone" value="{{ form.atendente_telefone if 'atendente_telefone' in form else (cfg.atendente_telefone or '') }}" inputmode="numeric" maxlength="15" placeholder="5511988887777">
+    <small>WhatsApp da pessoa que recebe o aviso quando o bot transfere uma conversa.
+      Só números, com 55 e DDD. Ex.: <code>5511988887777</code> para (11) 98888-7777.
+      Vazio = ninguém é avisado.</small>
+  </label>
+
+  <button type="submit">Salvar</button>
+</form>
+{% endblock %}

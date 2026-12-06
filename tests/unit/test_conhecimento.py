@@ -152,3 +152,12 @@ def test_titulo_com_separador_e_substituido_e_abre(session):
     linha = session.scalars(select(NoConhecimento).where(NoConhecimento.titulo == "A - B")).one()
     conhecimento.editar_no(session, linha.id, "C > D", "y")
     assert conhecimento.ler(session, RASCUNHO)[0].filhos[0].titulo == "C - D"
+
+
+@pytest.mark.parametrize("titulo", ["", "   "])
+def test_editar_no_rejeita_titulo_vazio(session, titulo):
+    conhecimento.substituir(session, RASCUNHO, [No("Rasc", "a")])
+    no_id = conhecimento.ler(session, RASCUNHO)[0].id
+    with pytest.raises(ValueError, match="título"):
+        conhecimento.editar_no(session, no_id, titulo, "b")
+    assert conhecimento.ler(session, RASCUNHO)[0].titulo == "Rasc"

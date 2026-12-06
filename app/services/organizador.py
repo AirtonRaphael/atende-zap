@@ -91,7 +91,8 @@ def _numeros(texto: str) -> list[str]:
     return _NUMERO.findall(_ESPACO_ENTRE_DIGITOS.sub("", texto))
 
 
-def _numeros_ausentes(texto: str, nos: list[No]) -> list[str]:
+def numeros_ausentes(texto: str, nos: list[No]) -> list[str]:
+    """Números do texto livre que não aparecem na árvore (alerta para o dono)."""
     # Comparação por conjunto: valores repetidos no texto não são contados.
     presentes = set(_numeros(conhecimento.texto_completo(nos)))
     ausentes: list[str] = []
@@ -120,7 +121,7 @@ def organizar(llm: LLM, texto: str) -> ResultadoOrganizacao:
     if not isinstance(lacunas_brutas, list):
         raise OrganizacaoInvalida("Formato inesperado na resposta da IA.")
     lacunas = [x.strip() for x in lacunas_brutas if isinstance(x, str) and x.strip()]
-    return ResultadoOrganizacao(nos, lacunas, _numeros_ausentes(texto, nos))
+    return ResultadoOrganizacao(nos, lacunas, numeros_ausentes(texto, nos))
 
 
 def organizar_e_gravar(session: Session, llm: LLM) -> ResultadoOrganizacao:
