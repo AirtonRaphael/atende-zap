@@ -16,6 +16,7 @@ DESTINO = RAIZ / "n8n/workflows/atendente-whatsapp.json"
 NS = uuid.UUID("5f2b8c1e-8d0a-4c55-9a43-0c9d7e1b2a10")  # ids estáveis entre gerações
 
 WEBHOOK_POST = "Webhook mensagens (POST)"
+CREDENCIAL = "API Atendente"  # única credencial do n8n
 # Atalho para a mensagem da Meta dentro do corpo do webhook
 VALOR = "body.entry[0].changes[0].value"
 
@@ -61,17 +62,24 @@ def responder(nome: str, pos: tuple[int, int], corpo: str, codigo: int) -> dict:
     })
 
 
-def http(nome: str, pos: tuple[int, int], url: str, credencial: str, corpo: dict) -> dict:
-    """POST com autenticação por header guardada em Credentials do n8n (nunca no JSON)."""
+def http(nome: str, pos: tuple[int, int], url: str, corpo: dict,
+         cabecalhos: dict | None = None) -> dict:
+    """POST à API com a credencial `API Atendente` (header X-API-Key), guardada em
+    Credentials do n8n (nunca no JSON). `cabecalhos` vira headers extras."""
+    extra = {}
+    if cabecalhos:
+        extra = {"sendHeaders": True, "headerParameters": {"parameters": [
+            {"name": k, "value": v} for k, v in cabecalhos.items()]}}
     return no(nome, "n8n-nodes-base.httpRequest", 4.2, pos, {
         "method": "POST",
         "url": url,
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": True,
+        **extra,
         **corpo,
         "options": {"timeout": 30000},
-    }, credentials={"httpHeaderAuth": {"id": "", "name": credencial}})
+    }, credentials={"httpHeaderAuth": {"id": "", "name": CREDENCIAL}})
 
 
 def nota(nome: str, pos: tuple[int, int], largura: int, altura: int, texto: str,
@@ -81,31 +89,22 @@ def nota(nome: str, pos: tuple[int, int], largura: int, altura: int, texto: str,
     })
 
 
-CORPO_WHATSAPP = """={
-  "messaging_product": "whatsapp",
-  "recipient_type": "individual",
-  "to": "{{ $json.telefone }}",
-  "type": "text",
-  "text": { "preview_url": false, "body": {{ JSON.stringify($json.texto) }} }
+API = "={{ $env.API_URL }}"
+VALIDAR = "API validar assinatura"
+VERIFICAR_GET = "Webhook verificação (GET)"
+
+CORPO_RESPOSTA = """={
+  "telefone": "{{ $json.telefone }}",
+  "texto": {{ JSON.stringify($json.texto) }}
 }"""
 
 CORPO_AVISO = (
     """={
-  "messaging_product": "whatsapp",
-  "recipient_type": "individual",
-  "to": "{{ $env.ATENDENTE_TELEFONE.replace(/\\D/g, '') }}",
-  "type": "text",
-  "text": {
-    "preview_url": false,
-    "body": {{ JSON.stringify('Cliente ' + $json.telefone + ' pediu atendimento humano.\\n'"""
-    """ + ($env.PAINEL_URL || '') + '/painel/conversas/' + $json.conversa_id) }}
-  }
+  "telefone": "{{ $('""" + VALIDAR + """').first().json.atendente_telefone.replace(/\\D/g, '') }}",
+  "texto": {{ JSON.stringify('Cliente ' + $json.telefone + ' pediu atendimento humano.\\n'"""
+    """ + $('""" + VALIDAR + """').first().json.painel_url"""
+    """ + '/painel/conversas/' + $json.conversa_id) }}
 }"""
-)
-
-URL_META = (
-    "=https://graph.facebook.com/{{ $env.WHATSAPP_API_VERSION }}"
-    "/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages"
 )
 
 # Texto que vai para a API conforme o tipo da mensagem da Meta
@@ -118,63 +117,61 @@ TEXTO_POR_TIPO = (
 )
 
 NOME_DO_CONTATO = (
-    "={{ ($('" + WEBHOOK_POST + "').first().json." + VALOR + ".contacts ?? [])"
+    "={{ ($('" + VALIDAR + "').first().json." + VALOR + ".contacts ?? [])"
     ".find(c => c.wa_id === $json.from)?.profile?.name ?? null }}"
 )
 
 
 def gerar() -> dict:
     nos = [
-        nota("Nota: verificação", (-60, -240), 900, 420, """
+        nota("Nota: verificação", (-60, -240), 1000, 420, """
 ## 1. Verificação do webhook (GET)
-Na hora de cadastrar o webhook, a Meta chama esta URL com `hub.verify_token` e
-`hub.challenge`. Se o token bater com `WHATSAPP_VERIFY_TOKEN`, devolvemos o
-challenge e a Meta aceita o cadastro. Senão, 403.
+Ao cadastrar o webhook, a Meta chama esta URL com `hub.mode`, `hub.verify_token` e
+`hub.challenge`. O n8n não conhece o token: ele pergunta à **API**
+(`/whatsapp/webhook/verificar`), que compara com o que está em Painel > Configurações.
+Se `valido`, devolvemos o challenge (200). Senão, 403.
 """, cor=4),
-        no("Webhook verificação (GET)", "n8n-nodes-base.webhook", 2, (0, 0), {
+        no(VERIFICAR_GET, "n8n-nodes-base.webhook", 2, (0, 0), {
             "httpMethod": "GET", "path": "whatsapp", "responseMode": "responseNode", "options": {},
         }, webhookId=_id("webhook-get")),
-        se("Token ok?", (240, 0), [
-            condicao("tok-modo", "={{ $json.query['hub.mode'] }}", "equals", "subscribe"),
-            condicao("tok-config", "={{ $env.WHATSAPP_VERIFY_TOKEN }}", "notEmpty"),
-            condicao("tok-igual", "={{ $json.query['hub.verify_token'] }}", "equals",
-                     "={{ $env.WHATSAPP_VERIFY_TOKEN }}"),
-        ]),
-        responder("Devolver challenge", (500, -100), "={{ $json.query['hub.challenge'] }}", 200),
-        responder("Recusar", (500, 100), "Forbidden", 403),
+        http("API verificar token", (240, 0), API + "/whatsapp/webhook/verificar", {
+            "specifyBody": "keypair",
+            "bodyParameters": {"parameters": [
+                {"name": "modo", "value": "={{ $json.query['hub.mode'] }}"},
+                {"name": "token", "value": "={{ $json.query['hub.verify_token'] }}"},
+            ]},
+        }),
+        se("Token ok?", (480, 0), [condicao("tok-valido", "={{ $json.valido }}", "true",
+                                           tipo="boolean")]),
+        responder("Devolver challenge", (740, -100),
+                  "={{ $('" + VERIFICAR_GET + "').item.json.query['hub.challenge'] }}", 200),
+        responder("Recusar", (740, 100), "Forbidden", 403),
 
-        nota("Nota: mensagens", (-60, 260), 2260, 620, """
+        nota("Nota: mensagens", (-60, 260), 2480, 620, """
 ## 2. Mensagens recebidas (POST)
 1. A Meta recebe 200 na hora (senão reenvia).
-2. **Crypto** recalcula o HMAC do corpo cru com o App Secret e o **IF** compara com
-   `X-Hub-Signature-256`. Não bateu = não veio da Meta, descarta.
+2. **API validar assinatura** manda o corpo cru e o header `X-Hub-Signature-256` para a API,
+   que confere com o App Secret (guardado cifrado no banco) e devolve `valida`, o `body`
+   já lido, o telefone do atendente e a URL do painel. Não bateu = descarta.
 3. Eventos de status (entregue, lido) não têm `messages`: param no IF.
 4. **Split Out** separa as mensagens, **Edit Fields** monta o pedido da API e o
    **Filter** descarta mensagem sem texto.
-5. A API decide (`acao`). O n8n só executa: responde e, se `transferir`, avisa o atendente.
+5. A API decide (`acao`). O n8n só executa: responde pela API (`/whatsapp/enviar`) e,
+   se `transferir`, avisa o atendente do mesmo jeito. Nenhum token da Meta passa pelo n8n.
 """, cor=5),
         no(WEBHOOK_POST, "n8n-nodes-base.webhook", 2, (0, 500), {
             "httpMethod": "POST", "path": "whatsapp", "responseMode": "onReceived",
             "options": {"rawBody": True},
         }, webhookId=_id("webhook-post")),
-        no("Calcular assinatura", "n8n-nodes-base.crypto", 1, (220, 500), {
-            "action": "hmac",
-            "type": "SHA256",
-            "binaryData": True,
-            "binaryPropertyName": "data",
-            "value": "",
-            "dataPropertyName": "assinatura_calculada",
-            "secret": "={{ $env.WHATSAPP_APP_SECRET }}",
-            "encoding": "hex",
-        }),
+        http(VALIDAR, (220, 500), API + "/whatsapp/webhook/validar", {
+            "contentType": "binaryData",
+            "inputDataFieldName": "data",
+        }, cabecalhos={"X-Hub-Signature-256": "={{ $json.headers['x-hub-signature-256'] }}"}),
         se("Assinatura ok?", (440, 500), [
-            condicao("ass-config", "={{ $env.WHATSAPP_APP_SECRET }}", "notEmpty"),
-            condicao("ass-igual", "={{ 'sha256=' + $json.assinatura_calculada }}", "equals",
-                     "={{ $json.headers['x-hub-signature-256'] }}"),
+            condicao("ass-valida", "={{ $json.valida }}", "true", tipo="boolean"),
         ]),
         se("É mensagem?", (660, 500), [
-            condicao("msg-tem", "={{ ($json." + VALOR + ".messages ?? []).length }}", "gt",
-                     "0", tipo="number"),
+            condicao("msg-tem", "={{ $json." + VALOR + ".messages }}", "notEmpty", tipo="array"),
         ]),
         no("Separar mensagens", "n8n-nodes-base.splitOut", 1, (880, 500), {
             "fieldToSplitOut": VALOR + ".messages",
@@ -204,7 +201,7 @@ challenge e a Meta aceita o cadastro. Senão, 403.
             },
             "options": {},
         }),
-        http("API /mensagens", (1540, 500), "={{ $env.API_URL }}/mensagens", "API Atendente", {
+        http("API /mensagens", (1540, 500), API + "/mensagens", {
             "specifyBody": "keypair",
             "bodyParameters": {"parameters": [
                 {"name": "telefone", "value": "={{ $json.telefone }}"},
@@ -217,14 +214,15 @@ challenge e a Meta aceita o cadastro. Senão, 403.
             condicao("resp-responder", "={{ $json.acao }}", "equals", "responder"),
             condicao("resp-transferir", "={{ $json.acao }}", "equals", "transferir"),
         ], combinador="or"),
-        http("Enviar resposta", (1980, 420), URL_META, "WhatsApp Cloud API", {
-            "specifyBody": "json", "jsonBody": CORPO_WHATSAPP,
+        http("API enviar resposta", (1980, 420), API + "/whatsapp/enviar", {
+            "specifyBody": "json", "jsonBody": CORPO_RESPOSTA,
         }),
         se("Avisar atendente?", (1760, 640), [
             condicao("av-transferir", "={{ $json.acao }}", "equals", "transferir"),
-            condicao("av-config", "={{ $env.ATENDENTE_TELEFONE }}", "notEmpty"),
+            condicao("av-config", "={{ $('" + VALIDAR + "').first().json.atendente_telefone }}",
+                     "notEmpty"),
         ]),
-        http("Enviar aviso", (1980, 640), URL_META, "WhatsApp Cloud API", {
+        http("API avisar atendente", (1980, 640), API + "/whatsapp/enviar", {
             "specifyBody": "json", "jsonBody": CORPO_AVISO,
         }),
     ]
@@ -234,18 +232,19 @@ challenge e a Meta aceita o cadastro. Senão, 403.
                          for ds in destinos_por_saida]}
 
     conexoes = {
-        "Webhook verificação (GET)": liga(["Token ok?"]),
+        VERIFICAR_GET: liga(["API verificar token"]),
+        "API verificar token": liga(["Token ok?"]),
         "Token ok?": liga(["Devolver challenge"], ["Recusar"]),
-        WEBHOOK_POST: liga(["Calcular assinatura"]),
-        "Calcular assinatura": liga(["Assinatura ok?"]),
+        WEBHOOK_POST: liga([VALIDAR]),
+        VALIDAR: liga(["Assinatura ok?"]),
         "Assinatura ok?": liga(["É mensagem?"], []),
         "É mensagem?": liga(["Separar mensagens"], []),
         "Separar mensagens": liga(["Montar pedido da API"]),
         "Montar pedido da API": liga(["Tem texto?"]),
         "Tem texto?": liga(["API /mensagens"]),
         "API /mensagens": liga(["Tem resposta?", "Avisar atendente?"]),
-        "Tem resposta?": liga(["Enviar resposta"], []),
-        "Avisar atendente?": liga(["Enviar aviso"], []),
+        "Tem resposta?": liga(["API enviar resposta"], []),
+        "Avisar atendente?": liga(["API avisar atendente"], []),
     }
     return {
         "name": "Atendente WhatsApp",

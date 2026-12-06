@@ -5,6 +5,10 @@ services:
     environment:
       DATABASE_URL: postgresql+psycopg://atende:atende@postgres:5432/atende
       OLLAMA_URL: http://ollama:11434
+      # configuração do WhatsApp fica no banco (Painel > Configurações); aqui só infraestrutura
+      CONFIG_CHAVE: ${CONFIG_CHAVE:-}
+      PAINEL_URL: ${PAINEL_URL:-http://localhost:8000}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
     ports: ["8000:8000"]
     volumes: [".:/srv"]
     depends_on:
@@ -30,16 +34,10 @@ services:
       N8N_HOST: localhost
       WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
       GENERIC_TIMEZONE: America/Sao_Paulo
-      # o workflow lê configuração por $env. Tokens de API (API_TOKEN, WHATSAPP_TOKEN)
-      # não entram aqui: ficam em Credentials, dentro do n8n.
+      # o workflow só lê API_URL por $env. Nenhum segredo entra aqui: a única credencial
+      # (API Atendente) fica em Credentials, dentro do n8n.
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
       API_URL: http://api:8000
-      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID}
-      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN}
-      WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET}
-      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v23.0}
-      ATENDENTE_TELEFONE: ${ATENDENTE_TELEFONE:-}
-      PAINEL_URL: ${PAINEL_URL:-http://localhost:8000}
     volumes: ["n8ndata:/home/node/.n8n", "./n8n/workflows:/workflows:ro"]
     depends_on: [api]
 

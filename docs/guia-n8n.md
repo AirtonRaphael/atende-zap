@@ -9,17 +9,19 @@ sozinho, do mais simples (curl na API) ao WhatsApp de verdade.
 WhatsApp do cliente
       │
       ▼
-Meta (Cloud API) ──POST──► n8n /webhook/whatsapp ──► FastAPI POST /mensagens
-                                  │                          │
+Meta (Cloud API) ──POST──► n8n /webhook/whatsapp ──► FastAPI /whatsapp/webhook/validar
+                                  │                   FastAPI /mensagens
                                   │◄───── { acao, texto } ───┘
                                   ▼
-                   n8n envia a resposta pela Cloud API ──► WhatsApp do cliente
+             n8n manda o texto para FastAPI /whatsapp/enviar ──► Cloud API ──► WhatsApp do cliente
 ```
 
 Divisão de trabalho:
 
-- **n8n faz I/O**: recebe o webhook, confere se veio mesmo da Meta, traduz o JSON,
-  chama a API e envia a resposta. Nada de regra de negócio.
+- **n8n faz I/O e orquestra**: recebe o webhook, traduz o JSON, chama a API e
+  repassa a resposta. **Não guarda nenhum segredo da Meta**: validar a assinatura,
+  conferir o token de verificação e enviar mensagem são rotas da API, que lê a
+  configuração de Painel > Configurações (segredos cifrados no banco).
 - **FastAPI decide**: busca no FAQ, chama o LLM, decide se transfere para humano,
   grava o histórico. Responde ao n8n com uma **ação**:
 
@@ -37,8 +39,8 @@ Divisão de trabalho:
 - **Test URL x Production URL**: todo Webhook tem duas.
   - `/webhook-test/whatsapp`: só funciona depois de clicar em **Execute workflow** no editor, e só para **uma** chamada. Você vê os dados passando nó a nó, ao vivo.
   - `/webhook/whatsapp`: funciona sempre, mas só com o workflow **ativo**. As execuções ficam na aba **Executions**.
-- **Expressões** `{{ ... }}`: JavaScript curto dentro de um campo. `$json` é o item atual, `$env.X` lê a variável de ambiente `X` do container e `$('Nome do nó')` lê a saída de um nó anterior.
-- **Credentials**: cofre do n8n para tokens e senhas. O nó só aponta para a credencial pelo nome; o segredo nunca aparece no workflow exportado.
+- **Expressões** `{{ ... }}`: JavaScript curto dentro de um campo. `$json` é o item atual, `$env.X` lê a variável de ambiente `X` do container (aqui só `API_URL`) e `$('Nome do nó')` lê a saída de um nó anterior.
+- **Credentials**: cofre do n8n para tokens e senhas. O nó só aponta para a credencial pelo nome; o segredo nunca aparece no workflow exportado. Este workflow usa **uma só**: `API Atendente`.
 - **Sticky Note**: os blocos coloridos de texto no desenho. Não executam nada, servem de documentação.
 - **Nós usados aqui** (nenhum nó Code):
 
@@ -47,7 +49,6 @@ Divisão de trabalho:
 | Webhook | Recebe a chamada HTTP |
 | IF | Desvia o fluxo: saída **true** (em cima) ou **false** (embaixo) |
 | Respond to Webhook | Escolhe a resposta HTTP (texto e código) |
-| Crypto | Calcula hash/HMAC |
 | Split Out | Transforma uma lista dentro do item em vários itens |
 | Edit Fields (Set) | Monta um item novo com os campos que você escolhe |
 | Filter | Deixa passar só os itens que atendem à condição |
@@ -63,44 +64,57 @@ A Meta só aceita cadastrar o webhook se ele provar que é seu. Ela chama:
 GET /webhook/whatsapp?hub.mode=subscribe&hub.verify_token=SEU_TOKEN&hub.challenge=1234
 ```
 
-e espera receber `1234` de volta, em texto puro.
+e espera receber `1234` de volta, em texto puro. O n8n não sabe qual é o seu token: quem sabe é a API.
 
 1. **Webhook verificação (GET)**: escuta GET em `/whatsapp`. Está em modo
    *"Respond: Using 'Respond to Webhook' node"*, ou seja, a resposta HTTP é decidida mais à frente.
-2. **Token ok?** (IF, três condições com **AND**): `hub.mode` é `subscribe`, o
-   `WHATSAPP_VERIFY_TOKEN` não está vazio e o `hub.verify_token` recebido é igual a ele.
-3. **Devolver challenge** (saída true): responde 200 com `{{ $json.query['hub.challenge'] }}`.
+2. **API verificar token** (HTTP Request): `POST {{ $env.API_URL }}/whatsapp/webhook/verificar`
+   com `{modo, token}` tirados da query. A API compara com o verify token salvo em
+   Painel > Configurações e responde `{"valido": true}` ou `false`.
+3. **Token ok?** (IF): `valido` é `true`?
+4. **Devolver challenge** (saída true): responde 200 com o `hub.challenge`, lido do nó do webhook
+   com `$('Webhook verificação (GET)').item.json.query['hub.challenge']` (o item atual já é a resposta da API).
    **Recusar** (saída false): responde 403.
 
 ### Ramo 2: mensagens recebidas (POST)
 
-4. **Webhook mensagens (POST)**: escuta POST em `/whatsapp`.
+5. **Webhook mensagens (POST)**: escuta POST em `/whatsapp`.
    - *Respond: Immediately*: a Meta recebe 200 na hora. Se demorar, ela reenvia a mesma mensagem.
    - *Raw Body* ligado: além do JSON já lido (`$json.body`), guarda o corpo **exatamente** como chegou, em binário (`data`). A assinatura é calculada sobre esses bytes exatos.
-5. **Calcular assinatura** (Crypto, ação HMAC, SHA256, *Binary File* ligado): calcula
-   `HMAC(corpo cru, WHATSAPP_APP_SECRET)` em hexadecimal e grava em `assinatura_calculada`.
-6. **Assinatura ok?** (IF): `'sha256=' + assinatura_calculada` é igual ao header
-   `x-hub-signature-256` que a Meta mandou? Se não for, alguém está fingindo ser a Meta:
+6. **API validar assinatura** (HTTP Request): `POST /whatsapp/webhook/validar`, enviando o corpo cru
+   (*Body Content Type: n8n Binary File*, campo `data`) e o header
+   `X-Hub-Signature-256` copiado do webhook. A API recalcula o HMAC com o App Secret e responde:
+   `valida` (true/false), `body` (o JSON da Meta já lido), `atendente_telefone` e `painel_url`.
+   Os dois últimos são usados mais adiante, por isso este nó é lido de novo com `$('API validar assinatura')`.
+7. **Assinatura ok?** (IF): `valida` é `true`? Se não for, alguém está fingindo ser a Meta:
    a saída false não está ligada a nada, e o fluxo para ali.
-7. **É mensagem?** (IF): o mesmo webhook também recebe avisos de status ("entregue", "lido"),
-   que não têm `messages`. Só segue se houver pelo menos uma mensagem.
-8. **Separar mensagens** (Split Out): a Meta pode mandar várias mensagens num POST, dentro de
+8. **É mensagem?** (IF): o mesmo webhook também recebe avisos de status ("entregue", "lido"),
+   que não têm `messages`. Só segue se `body.entry[0].changes[0].value.messages` não estiver vazio.
+9. **Separar mensagens** (Split Out): a Meta pode mandar várias mensagens num POST, dentro de
    `body.entry[0].changes[0].value.messages`. Este nó transforma essa lista em um item por mensagem.
-9. **Montar pedido da API** (Edit Fields): cria o item no formato que a API espera:
-   - `telefone`: `$json.from`
-   - `nome`: procura o contato em `contacts` do webhook, com `$('Webhook mensagens (POST)')`
-   - `texto`: depende do `type` (texto, botão, lista; áudio/imagem viram "(cliente enviou ... não suportada)")
-   - `wa_message_id`: `$json.id`
-10. **Tem texto?** (Filter): descarta mensagem só com espaços. Sem ele, a API responderia 422 e a execução inteira falharia.
-11. **API /mensagens** (HTTP Request): `POST {{ $env.API_URL }}/mensagens` com os 4 campos.
-    Autentica com a credencial **API Atendente** (header `X-API-Key`).
+10. **Montar pedido da API** (Edit Fields): cria o item no formato que a API espera:
+    - `telefone`: `$json.from`
+    - `nome`: procura o contato em `contacts` na saída de `$('API validar assinatura')`
+    - `texto`: depende do `type` (texto, botão, lista; áudio/imagem viram "(cliente enviou ... não suportada)")
+    - `wa_message_id`: `$json.id`
+11. **Tem texto?** (Filter): descarta mensagem só com espaços. Sem ele, a API responderia 422 e a execução inteira falharia.
+12. **API /mensagens** (HTTP Request): `POST {{ $env.API_URL }}/mensagens` com os 4 campos.
     `API_URL` é `http://api:8000`: dentro do Docker, os containers se acham pelo nome do serviço.
-12. A saída da API vai para **dois IFs em paralelo**:
+13. A saída da API vai para **dois IFs em paralelo**:
     - **Tem resposta?** (IF com **OR**): `acao` é `responder` ou `transferir`?
-      → **Enviar resposta** (HTTP): `POST https://graph.facebook.com/{versão}/{phone_number_id}/messages`
-      com a credencial **WhatsApp Cloud API** e um corpo JSON montado com expressões.
-    - **Avisar atendente?** (IF com **AND**): `acao` é `transferir` **e** `ATENDENTE_TELEFONE` está preenchido?
-      → **Enviar aviso** (HTTP): manda ao atendente o telefone do cliente e o link da conversa no painel.
+      → **API enviar resposta** (HTTP): `POST /whatsapp/enviar` com `{telefone, texto}`.
+      A API fala com a Cloud API usando o token salvo no painel.
+    - **Avisar atendente?** (IF com **AND**): `acao` é `transferir` **e** o `atendente_telefone`
+      (vindo de **API validar assinatura**) está preenchido?
+      → **API avisar atendente** (HTTP): `POST /whatsapp/enviar` para o telefone do atendente, com o
+      telefone do cliente e o link `painel_url/painel/conversas/{conversa_id}`.
+
+### A credencial única
+
+Os 5 nós HTTP (**API verificar token**, **API validar assinatura**, **API /mensagens**,
+**API enviar resposta**, **API avisar atendente**) usam a mesma credencial **API Atendente**
+(Header Auth, `X-API-Key`). Nenhum token da Meta, App Secret ou verify token existe no n8n:
+nem em credencial, nem em variável, nem nos dados das execuções.
 
 ### Como o workflow é mantido
 
@@ -136,13 +150,15 @@ docker compose exec ollama ollama pull qwen2.5:3b
 Sem isso, o LLM falha e o bot responde "Tive um problema para responder agora".
 Se a máquina sofrer, troque no `.env` para `LLM_PROVIDER=fake` (resposta fixa, só para testar o fluxo).
 
-**4.4 Conferir o `.env`.** Para os testes locais, preencha:
+**4.4 Conferir o `.env`** (só infraestrutura). Preencha:
 
-- `WHATSAPP_VERIFY_TOKEN`: qualquer texto, ex. `meu-token-local`.
-- `WHATSAPP_APP_SECRET`: qualquer texto por enquanto, ex. `segredo-local`. **Vazio, o n8n descarta todas as mensagens.** Quando ligar na Meta de verdade, troque pelo App Secret real.
-- `PAINEL_SENHA`: a senha do painel.
+- `API_TOKEN`: a chave que o n8n manda para a API (`openssl rand -hex 32`).
+- `CONFIG_CHAVE`: chave que cifra os segredos salvos no banco. Gere com
+  `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` e guarde: sem ela os segredos não abrem.
+- `PAINEL_SENHA`: a senha do painel. `PAINEL_URL` e `N8N_WEBHOOK_URL` já vêm com o valor local.
 
-Depois de mudar o `.env`, recrie os containers que leem essas variáveis:
+Token da Meta, Phone number ID, App Secret, verify token e telefone do atendente **não** vão
+mais no `.env`: ficam em Painel > Configurações (passo 4.9). Depois de mudar o `.env`, recrie os containers:
 
 ```bash
 docker compose up -d api n8n
@@ -157,16 +173,16 @@ make n8n-import
 ```
 
 ou pela tela: **Workflows > ⋯ > Import from file** e escolha `n8n/workflows/atendente-whatsapp.json`.
-Abra o workflow "Atendente WhatsApp": são 16 nós e 2 notas explicativas.
+Abra o workflow "Atendente WhatsApp": são 17 nós e 2 notas explicativas.
 
-**4.7 Criar as credenciais.** Em **Overview > Credentials > Create credential**, tipo **Header Auth**:
+**4.7 Criar a credencial.** Em **Overview > Credentials > Create credential**, tipo **Header Auth**:
 
 | Nome | Name | Value |
 |---|---|---|
-| `API Atendente` | `X-API-Key` | o `API_TOKEN` do `.env` (se estiver vazio, ponha qualquer texto: a API ignora) |
-| `WhatsApp Cloud API` | `Authorization` | `Bearer ` + o token da Meta (no teste local, qualquer texto) |
+| `API Atendente` | `X-API-Key` | o `API_TOKEN` do `.env` |
 
-Abra os nós **API /mensagens**, **Enviar resposta** e **Enviar aviso** e selecione a credencial certa em cada um.
+Abra os cinco nós HTTP (**API verificar token**, **API validar assinatura**, **API /mensagens**,
+**API enviar resposta**, **API avisar atendente**) e selecione `API Atendente` em cada um.
 O nó mostra um aviso vermelho enquanto a credencial não estiver escolhida.
 
 **4.8 Ativar:** use o botão de ativar/publicar no topo do editor. Só assim a Production URL (`/webhook/whatsapp`) passa a responder.
@@ -186,7 +202,7 @@ curl -s -X POST localhost:8000/mensagens \
 Esperado: `"acao":"responder"` e um texto falando do horário.
 Rode **o mesmo comando de novo**: agora vem `"acao":"ignorar"` (idempotência: mesmo `wa_message_id`).
 
-Se `API_TOKEN` estiver preenchido no `.env`, acrescente `-H "X-API-Key: SEU_TOKEN"`; sem ele vem 401.
+Acrescente `-H "X-API-Key: SEU_TOKEN"` (o `API_TOKEN` do `.env`); sem ele vem 401.
 
 ### Teste 2: verificação do webhook (o que a Meta faz no cadastro)
 
@@ -194,30 +210,31 @@ Se `API_TOKEN` estiver preenchido no `.env`, acrescente `-H "X-API-Key: SEU_TOKE
 curl -s "localhost:5678/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=meu-token-local&hub.challenge=4242"
 ```
 
-Esperado: `4242`. Agora com token errado:
+Use o verify token salvo no painel. Esperado: `4242`. Agora com token errado:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' "localhost:5678/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=errado&hub.challenge=4242"
 ```
 
-Esperado: `403`. No n8n, aba **Executions**, você vê as duas execuções e por qual saída do IF cada uma passou.
+Esperado: `403`. No n8n, aba **Executions**, você vê as duas execuções: em **API verificar token** o `valido` e por qual saída de **Token ok?** cada uma passou.
 
 ### Teste 3: mensagem simulada da Meta, com assinatura
 
-O script monta o mesmo JSON da Meta, assina com o seu `WHATSAPP_APP_SECRET` e faz o POST:
+O script monta o mesmo JSON da Meta, assina com o App Secret que você salvou no painel e faz o POST. O `SECRET` é obrigatório (ele não está mais no `.env`):
 
 ```bash
+export SECRET=segredo-local   # o mesmo App Secret do painel
 scripts/simular_webhook.sh "que horas vocês abrem?"
 ```
 
 A resposta do curl é só `{"message":"Workflow was started"}`: o n8n respondeu na hora, como a Meta exige.
 Agora abra **Executions** e clique na execução mais recente. Clique em cada nó e veja a entrada e a saída:
 
-- **Calcular assinatura**: o item ganhou `assinatura_calculada`. Compare com `headers.x-hub-signature-256`.
+- **API validar assinatura**: `valida: true`, o `body` da Meta, `atendente_telefone` e `painel_url`.
 - **Separar mensagens**: 1 item, a mensagem crua da Meta.
 - **Montar pedido da API**: 1 item com `telefone`, `nome`, `texto`, `wa_message_id`.
 - **API /mensagens**: `acao: responder` e o texto do bot.
-- **Enviar resposta**: **vai dar erro**, e isso é esperado. Sem um token real da Meta na credencial, ela recusa (401). O importante é ver que o fluxo chegou até ali com o JSON certo.
+- **API enviar resposta**: **vai dar erro 502**, e isso é esperado sem um token real da Meta salvo no painel. O importante é ver que o fluxo chegou até ali com `{telefone, texto}` certos. Nenhum token aparece nos dados da execução.
 
 Para ver os dados passando ao vivo: no editor, clique **Execute workflow** e rode o script apontando para a Test URL:
 
@@ -231,7 +248,7 @@ URL=http://localhost:5678/webhook-test/whatsapp scripts/simular_webhook.sh "acei
 SECRET=chave-errada scripts/simular_webhook.sh "me dá um desconto"
 ```
 
-Na execução, **Assinatura ok?** sai pela saída false (que não está ligada a nada) e nada mais roda.
+Na execução, **API validar assinatura** devolve `valida: false` e **Assinatura ok?** sai pela saída false (que não está ligada a nada): nada mais roda.
 Confira que essa mensagem **não** aparece no painel.
 
 ### Teste 5: transferência para humano
@@ -241,7 +258,7 @@ scripts/simular_webhook.sh "quero falar com um atendente" 5511988887777 "Maria"
 ```
 
 Na execução: **API /mensagens** devolve `acao: transferir`. **Tem resposta?** sai por true.
-**Avisar atendente?** só sai por true se `ATENDENTE_TELEFONE` estiver preenchido.
+**Avisar atendente?** só sai por true se o telefone do atendente estiver preenchido no painel.
 
 Mande outra mensagem da Maria:
 
@@ -256,7 +273,7 @@ Agora `acao: aguardar_humano`: o bot fica quieto, e os dois IFs saem por false.
 A Meta também avisa quando uma mensagem foi entregue ou lida. Simule com o arquivo de exemplo:
 
 ```bash
-SECRET=$(grep ^WHATSAPP_APP_SECRET= .env | cut -d= -f2-)
+SECRET=segredo-local   # o App Secret do painel
 CORPO=$(cat tests/fixtures/meta_status.json)
 ASS="sha256=$(printf '%s' "$CORPO" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')"
 curl -s -X POST localhost:5678/webhook/whatsapp -H 'Content-Type: application/json' -H "X-Hub-Signature-256: $ASS" --data-binary "$CORPO"
@@ -287,25 +304,26 @@ Abra http://localhost:8000/painel (usuário `admin`, senha do `PAINEL_SENHA`).
 ### Teste 8: WhatsApp de verdade
 
 Precisa do app na Meta e do túnel HTTPS. O passo a passo está em [`n8n/README.md`](../n8n/README.md).
-Resumo: `make tunel`, ponha a URL em `N8N_WEBHOOK_URL`, `docker compose up -d n8n`, cadastre
-`https://xxxx.trycloudflare.com/webhook/whatsapp` na Meta com o seu verify token
-(a Meta faz exatamente o Teste 2) e troque o `WHATSAPP_APP_SECRET` do `.env` e o token da credencial `WhatsApp Cloud API` pelos reais.
+Ordem: `.env` de infraestrutura (com `make tunel` e `N8N_WEBHOOK_URL`) → credencial `API Atendente` →
+Painel > Configurações (dados reais da Meta) → copiar a URL de callback e o verify token do painel para a Meta
+(a Meta faz exatamente o Teste 2) → **Ativar recebimento** no painel → mandar mensagem pelo WhatsApp.
+A execução deve ficar verde até **API enviar resposta**.
 
 ## 6. Quando algo dá errado
 
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | `webhook "GET whatsapp" is not registered` | Workflow não ativo | Ative o workflow (4.8) |
-| Teste 2 dá 403 com o token certo | n8n não recebeu o `.env` novo | `docker compose up -d n8n` |
-| Para em **Assinatura ok?** com a assinatura certa | `WHATSAPP_APP_SECRET` vazio ou diferente | Confira o `.env` e recrie o n8n |
-| Erro "access to env vars denied" | Versão do n8n bloqueia `$env` | Confira `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` no compose |
-| **Calcular assinatura** reclama de binário | Webhook sem *Raw Body*, ou o binário tem outro nome | No nó POST, *Options > Raw Body* ligado. Veja na saída do Webhook o nome da aba de binário e ponha em *Binary Property Name* |
-| **Calcular assinatura** pede credencial | Versão nova do nó Crypto usa credencial | Crie uma credencial **Crypto** com o App Secret e selecione no nó |
+| Teste 2 dá 403 com o token certo | Verify token diferente do salvo no painel, ou configuração não salva | Confira em Painel > Configurações; veja `valido` na saída de **API verificar token** |
+| Para em **Assinatura ok?** com a assinatura certa | App Secret vazio ou diferente do salvo no painel | Confira Painel > Configurações e o `SECRET` usado no script |
+| Erro "access to env vars denied" | Versão do n8n bloqueia `$env` (usado só para `API_URL`) | Confira `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` no compose |
+| **API validar assinatura** diz que não há binário | Webhook sem *Raw Body* | No nó POST, *Options > Raw Body* ligado; o campo binário deve se chamar `data` |
 | Nó HTTP com aviso vermelho | Credencial não escolhida | Passo 4.7 |
+| Qualquer nó HTTP dá 401 | `X-API-Key` diferente do `API_TOKEN` | Ajuste a credencial `API Atendente` |
 | API /mensagens dá 500 | Tabelas não criadas | Passo 4.1 |
-| API /mensagens dá 401 | `X-API-Key` diferente do `API_TOKEN` | Ajuste a credencial `API Atendente` |
+| **API enviar resposta** dá 502 | A Meta recusou o envio (token vencido ou inválido, número fora da lista) | Veja o `erro` na saída do nó; atualize o token em Painel > Configurações |
+| 502 com erro **130497** da Meta | O número de teste dos EUA não pode mandar mensagem para números brasileiros | Use um número de teste brasileiro (ou um número real próprio da Meta) |
 | Bot responde "Tive um problema" | Ollama sem modelo | Passo 4.3, ou `LLM_PROVIDER=fake` |
-| Enviar resposta dá 401 | Sem token real da Meta | Esperado no teste local |
 
 Logs ao vivo de cada serviço:
 

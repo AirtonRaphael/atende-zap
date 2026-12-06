@@ -2,20 +2,23 @@
 
 Para aprender o fluxo nó a nó e testar à mão, veja [docs/guia-n8n.md](../docs/guia-n8n.md).
 
-O n8n cuida do I/O, **só com nós visuais** (nenhum nó Code): recebe o webhook da Meta,
-confere a assinatura, traduz o JSON, chama a API e envia a resposta.
-A regra de negócio (FAQ, LLM, transferência, agenda) fica no FastAPI.
+O n8n cuida do I/O, **só com nós visuais** (nenhum nó Code) e **sem guardar segredo da
+Meta**: validar a assinatura, conferir o token de verificação e enviar mensagens passam
+por rotas da API (`/whatsapp/*`), que lê a configuração salva em Painel > Configurações
+(segredos cifrados no banco). A regra de negócio (FAQ, LLM, transferência, agenda) também
+fica no FastAPI.
 
 ## Fluxo
 
 ```
-GET  /webhook/whatsapp -> IF token ok? -> devolve hub.challenge (200) ou 403
+GET  /webhook/whatsapp -> HTTP /whatsapp/webhook/verificar -> IF token ok?
+                       -> devolve hub.challenge (200) ou 403
 
-POST /webhook/whatsapp -> Crypto (HMAC do corpo) -> IF assinatura ok?
-                       -> IF é mensagem? -> Split Out -> Edit Fields -> Filter
+POST /webhook/whatsapp -> HTTP /whatsapp/webhook/validar (corpo cru + X-Hub-Signature-256)
+                       -> IF assinatura ok? -> IF é mensagem? -> Split Out -> Edit Fields -> Filter
                        -> HTTP POST /mensagens
-                            -> IF tem resposta?    -> HTTP envia texto pela Cloud API
-                            -> IF avisar atendente? -> HTTP avisa ATENDENTE_TELEFONE
+                            -> IF tem resposta?     -> HTTP /whatsapp/enviar (resposta ao cliente)
+                            -> IF avisar atendente? -> HTTP /whatsapp/enviar (aviso ao atendente)
 ```
 
 A Meta recebe 200 na hora (`Respond: Immediately`); o resto roda depois.
@@ -28,44 +31,45 @@ A Meta recebe 200 na hora (`Respond: Immediately`); o resto roda depois.
 - `test/workflow.test.js`: avalia as expressões `{{ }}` de cada nó com dados simulados
   (`node --test n8n/test/`), sem precisar subir o n8n.
 
-## Credentials (criadas na tela do n8n, nunca no JSON)
+## Credential e variável (só uma de cada)
 
-| Nome | Tipo | Campos |
-|---|---|---|
-| `API Atendente` | Header Auth | Name `X-API-Key`, Value = `API_TOKEN` do `.env` (vazio se a API estiver aberta) |
-| `WhatsApp Cloud API` | Header Auth | Name `Authorization`, Value `Bearer SEU_WHATSAPP_TOKEN` |
+| O quê | Valor |
+|---|---|
+| Credencial `API Atendente` (tipo Header Auth, criada na tela do n8n, nunca no JSON) | Name `X-API-Key`, Value = `API_TOKEN` do `.env` |
+| Variável `$env.API_URL` (definida no `docker-compose.yml`) | `http://api:8000` |
 
-Configurações não secretas (`API_URL`, `WHATSAPP_PHONE_NUMBER_ID`, versão da API,
-`ATENDENTE_TELEFONE`, `PAINEL_URL`, `WHATSAPP_VERIFY_TOKEN` e `WHATSAPP_APP_SECRET`)
-chegam por variável de ambiente (`$env`), definidas no `docker-compose.yml`.
+Todos os 5 nós HTTP usam essa credencial. Não existe mais a credencial `WhatsApp Cloud API`
+nem variáveis `WHATSAPP_*` no n8n.
 
 ## Configurar (número de teste da Meta)
 
-1. Em developers.facebook.com, crie um app do tipo Business e adicione o produto WhatsApp.
-2. Em WhatsApp > Configuração da API, copie o **Phone number ID** para
-   `WHATSAPP_PHONE_NUMBER_ID` no `.env` e o **token temporário** para a credencial
-   `WhatsApp Cloud API` no n8n. Cadastre até 5 números destinatários (o seu e o do atendente).
-3. Em Configurações do app > Básico, copie a **Chave secreta do app** para `WHATSAPP_APP_SECRET`.
-4. Defina `WHATSAPP_VERIFY_TOKEN` (qualquer texto).
-5. Suba tudo e o túnel:
+1. **`.env` (só infraestrutura):** preencha `API_TOKEN` (`openssl rand -hex 32`),
+   `CONFIG_CHAVE` (chave Fernet que cifra os segredos), `PAINEL_USUARIO`/`PAINEL_SENHA`,
+   `PAINEL_URL` e `N8N_WEBHOOK_URL`. Suba tudo e o túnel:
    ```bash
    docker compose up -d
+   docker compose exec api alembic upgrade head
    make tunel          # imprime https://xxxx.trycloudflare.com
    ```
-6. Ponha essa URL em `N8N_WEBHOOK_URL` no `.env` e rode `docker compose up -d n8n`.
-7. Importe o workflow (`make n8n-import`), escolha as credenciais nos 3 nós HTTP e ative.
-8. Na Meta, em WhatsApp > Configuração > Webhook:
-   - URL de callback: `https://xxxx.trycloudflare.com/webhook/whatsapp`
-   - Token de verificação: o mesmo de `WHATSAPP_VERIFY_TOKEN`
-   - Assine o campo **messages**.
-9. Mande "que horas abre?" do seu WhatsApp para o número de teste.
+   Ponha a URL do túnel em `N8N_WEBHOOK_URL` e rode `docker compose up -d api n8n`.
+2. **Importe o workflow** (`make n8n-import`), crie a credencial **`API Atendente`** (tabela
+   acima), escolha-a nos 5 nós HTTP e **publique** (ative) o workflow.
+3. **Painel > Configurações** (http://localhost:8000/painel/configuracoes): na Meta, em
+   WhatsApp > Configuração da API, copie o **Phone number ID** e o **token**; em
+   Configurações do app > Básico, copie a **Chave secreta do app**; escolha um **verify token**
+   e informe o telefone do atendente. Use **Testar conexão**.
+4. **Cole na Meta** (WhatsApp > Configuração > Webhook) a **URL de callback** e o **verify token**
+   mostrados no bloco do painel. Assine o campo **messages**.
+5. No painel, clique **Ativar recebimento**.
+6. Mande "que horas abre?" do seu WhatsApp para o número de teste.
 
 ## Limitações
 
-- O quick tunnel muda de URL a cada reinício: repita os passos 6 e 8.
-- O token temporário da Meta expira em 24h. Para algo duradouro, use um System User.
+- O quick tunnel muda de URL a cada reinício: repita o passo 1 (`N8N_WEBHOOK_URL`) e o 4.
+- O token temporário da Meta expira em 24h: atualize em Painel > Configurações.
+  Para algo duradouro, use um System User.
 - Fora da janela de 24h, a Meta só aceita template aprovado. O aviso ao atendente
   só chega se ele tiver mandado mensagem ao número nas últimas 24h.
+- Número de teste dos EUA não envia para número brasileiro (erro 130497 da Meta): use um
+  número brasileiro como destinatário/remetente.
 - Áudio, imagem e figurinha chegam como "(cliente enviou ... não suportada)".
-- A comparação da assinatura no IF não é em tempo constante (o nó Code fazia isso).
-  Para um webhook de demo é aceitável; em produção com muito tráfego, vale avaliar.

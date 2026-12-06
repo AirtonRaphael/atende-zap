@@ -2,7 +2,6 @@
 // com dados simulados e reproduz o caminho de um item pelos nós.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -34,7 +33,10 @@ function condicaoOk(c, ctx) {
   const b = avaliar(c.rightValue, ctx);
   switch (c.operator.operation) {
     case 'equals': return String(a) === String(b);
-    case 'notEmpty': return a !== undefined && a !== null && String(a) !== '';
+    case 'notEmpty':
+      if (Array.isArray(a)) return a.length > 0;
+      return a !== undefined && a !== null && String(a) !== '';
+    case 'true': return a === true;
     case 'gt': return Number(a) > Number(b);
     default: throw new Error(`operador não suportado no teste: ${c.operator.operation}`);
   }
@@ -50,36 +52,33 @@ function pegar(obj, caminho) {
   return caminho.replace(/\[(\d+)\]/g, '.$1').split('.').reduce((o, k) => o?.[k], obj);
 }
 
-// Reproduz o ramo POST até o pedido da API. Devolve [] quando o fluxo para.
-function ramoPost(corpoCru, assinatura, env) {
-  const webhook = { headers: { 'x-hub-signature-256': assinatura }, body: JSON.parse(corpoCru) };
-  const p = no('Calcular assinatura').parameters;
-  assert.equal(p.action, 'hmac');
-  const segredo = avaliar(p.secret, { $env: env, $json: webhook });
-  const item = { ...webhook };
-  item[p.dataPropertyName] = segredo
-    ? crypto.createHmac('sha256', segredo).update(corpoCru).digest(p.encoding)
-    : '';
-
-  if (!se('Assinatura ok?', { $json: item, $env: env })) return [];
-  if (!se('É mensagem?', { $json: item, $env: env })) return [];
+// Reproduz o ramo POST até o pedido da API, a partir da saída (simulada) do nó
+// "API validar assinatura". Devolve [] quando o fluxo para.
+function ramoPost(saidaValidar) {
+  const item = saidaValidar;
+  if (!se('Assinatura ok?', { $json: item })) return [];
+  if (!se('É mensagem?', { $json: item })) return [];
 
   const mensagens = pegar(item, no('Separar mensagens').parameters.fieldToSplitOut);
   const $ = (nome) => {
-    assert.equal(nome, 'Webhook mensagens (POST)');
-    return { first: () => ({ json: webhook }) };
+    assert.equal(nome, 'API validar assinatura');
+    return { first: () => ({ json: saidaValidar }) };
   };
   const campos = no('Montar pedido da API').parameters.assignments.assignments;
   const pedidos = mensagens.map((m) =>
-    Object.fromEntries(campos.map((c) => [c.name, avaliar(c.value, { $json: m, $env: env, $ })])),
+    Object.fromEntries(campos.map((c) => [c.name, avaliar(c.value, { $json: m, $ })])),
   );
   const filtro = no('Tem texto?').parameters.conditions.conditions;
-  return pedidos.filter((p) => filtro.every((c) => condicaoOk(c, { $json: p, $env: env })));
+  return pedidos.filter((p) => filtro.every((c) => condicaoOk(c, { $json: p })));
 }
 
-const assinar = (corpo, segredo) =>
-  'sha256=' + crypto.createHmac('sha256', segredo).update(corpo).digest('hex');
-const ENV = { WHATSAPP_APP_SECRET: 'app-secret', WHATSAPP_VERIFY_TOKEN: 'vt' };
+const validada = (nome, extra = {}) => ({
+  valida: true,
+  body: JSON.parse(cru(nome)),
+  atendente_telefone: '5511988880000',
+  painel_url: 'http://localhost:8000',
+  ...extra,
+});
 
 // --- estrutura --------------------------------------------------------------
 test('só nós visuais: nenhum nó Code', () => {
@@ -94,29 +93,69 @@ test('conexões apontam para nós existentes', () => {
   }
 });
 
-test('segredos ficam em Credentials, não no JSON', () => {
+test('segredos: só a credencial API Atendente e só $env.API_URL', () => {
   const texto = JSON.stringify(wf);
   assert.doesNotMatch(texto, /EAA[A-Za-z0-9]{20,}/); // formato de token da Meta
   assert.doesNotMatch(texto, /Bearer /);
-  for (const nome of ['API /mensagens', 'Enviar resposta', 'Enviar aviso']) {
-    assert.equal(no(nome).parameters.genericAuthType, 'httpHeaderAuth');
-    assert.equal(no(nome).credentials.httpHeaderAuth.id, '');
+  assert.equal(wf.nodes.filter((n) => n.type === 'n8n-nodes-base.crypto').length, 0);
+  assert.doesNotMatch(texto, /WhatsApp Cloud API/);
+  for (const n of wf.nodes) {
+    for (const cred of Object.values(n.credentials ?? {})) {
+      assert.equal(cred.name, 'API Atendente', n.name);
+      assert.equal(cred.id, '');
+    }
   }
+  const usos = texto.match(/\$env\.[A-Za-z_]+/g) ?? [];
+  assert.ok(usos.length > 0);
+  for (const u of usos) assert.equal(u, '$env.API_URL');
+  const http = wf.nodes.filter((n) => n.type === 'n8n-nodes-base.httpRequest');
+  assert.equal(http.length, 5);
+  for (const n of http) assert.equal(n.parameters.genericAuthType, 'httpHeaderAuth', n.name);
 });
 
 // --- ramo GET ----------------------------------------------------------------
-test('verificação: token certo, errado e não configurado', () => {
-  const q = (token) => ({ $json: { query: { 'hub.mode': 'subscribe', 'hub.verify_token': token, 'hub.challenge': '42' } } });
-  assert.equal(se('Token ok?', { ...q('vt'), $env: ENV }), true);
-  assert.equal(se('Token ok?', { ...q('x'), $env: ENV }), false);
-  assert.equal(se('Token ok?', { ...q(''), $env: {} }), false);
-  assert.equal(avaliar(no('Devolver challenge').parameters.responseBody, q('vt')), '42');
+test('verificação: manda modo e token para a API e segue pelo valido', () => {
+  const q = { 'hub.mode': 'subscribe', 'hub.verify_token': 'vt', 'hub.challenge': '42' };
+  const req = no('API verificar token').parameters;
+  assert.equal(avaliar(req.url, { $env: { API_URL: 'http://api:8000' } }),
+    'http://api:8000/whatsapp/webhook/verificar');
+  const corpo = Object.fromEntries(req.bodyParameters.parameters
+    .map((p) => [p.name, avaliar(p.value, { $json: { query: q } })]));
+  assert.deepEqual(corpo, { modo: 'subscribe', token: 'vt' });
+
+  assert.equal(se('Token ok?', { $json: { valido: true } }), true);
+  assert.equal(se('Token ok?', { $json: { valido: false } }), false);
+  const $ = (nome) => {
+    assert.equal(nome, 'Webhook verificação (GET)');
+    return { item: { json: { query: q } } };
+  };
+  assert.equal(avaliar(no('Devolver challenge').parameters.responseBody, { $json: { valido: true }, $ }), '42');
+  assert.equal(no('Devolver challenge').parameters.options.responseCode, 200);
+  assert.equal(no('Recusar').parameters.options.responseCode, 403);
+  const lig = wf.connections['Token ok?'].main;
+  assert.equal(lig[0][0].node, 'Devolver challenge');
+  assert.equal(lig[1][0].node, 'Recusar');
 });
 
 // --- ramo POST ---------------------------------------------------------------
-test('mensagem de texto com assinatura certa vira pedido da API', () => {
-  const corpo = cru('meta_texto.json');
-  assert.deepEqual(ramoPost(corpo, assinar(corpo, 'app-secret'), ENV), [
+test('validar manda o corpo cru e o header de assinatura', () => {
+  const p = no('API validar assinatura').parameters;
+  assert.equal(p.method, 'POST');
+  assert.equal(p.sendBody, true);
+  assert.equal(p.contentType, 'binaryData');
+  assert.equal(p.inputDataFieldName, 'data');
+  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }),
+    'http://api:8000/whatsapp/webhook/validar');
+  assert.equal(p.sendHeaders, true);
+  const [h] = p.headerParameters.parameters;
+  assert.equal(h.name, 'X-Hub-Signature-256');
+  assert.equal(avaliar(h.value, { $json: { headers: { 'x-hub-signature-256': 'sha256=abc' } } }), 'sha256=abc');
+  assert.equal(no('Webhook mensagens (POST)').parameters.options.rawBody, true);
+  assert.equal(wf.connections['Webhook mensagens (POST)'].main[0][0].node, 'API validar assinatura');
+});
+
+test('mensagem de texto validada vira pedido da API', () => {
+  assert.deepEqual(ramoPost(validada('meta_texto.json')), [
     {
       telefone: '5511999990000',
       nome: 'Cliente Teste',
@@ -126,21 +165,16 @@ test('mensagem de texto com assinatura certa vira pedido da API', () => {
   ]);
 });
 
-test('assinatura forjada, ausente ou secret vazio param o fluxo', () => {
-  const corpo = cru('meta_texto.json');
-  assert.deepEqual(ramoPost(corpo, assinar(corpo, 'outro'), ENV), []);
-  assert.deepEqual(ramoPost(corpo, undefined, ENV), []);
-  assert.deepEqual(ramoPost(corpo, assinar(corpo, ''), { ...ENV, WHATSAPP_APP_SECRET: '' }), []);
+test('assinatura inválida para no IF "Assinatura ok?"', () => {
+  assert.deepEqual(ramoPost({ valida: false, body: null, atendente_telefone: '', painel_url: '' }), []);
 });
 
 test('evento de status para no IF "É mensagem?"', () => {
-  const corpo = cru('meta_status.json');
-  assert.deepEqual(ramoPost(corpo, assinar(corpo, 'app-secret'), ENV), []);
+  assert.deepEqual(ramoPost(validada('meta_status.json')), []);
 });
 
 test('botão, áudio e nomes de vários contatos', () => {
-  const corpo = cru('meta_misto.json');
-  const itens = ramoPost(corpo, assinar(corpo, 'app-secret'), ENV);
+  const itens = ramoPost(validada('meta_misto.json'));
   assert.equal(itens.length, 2); // texto só com espaços cai no Filter
   assert.deepEqual(itens[0], { telefone: '5511900000001', nome: 'Ana', texto: 'Ver cardápio', wa_message_id: 'wamid.A1' });
   assert.equal(itens[1].texto, '(cliente enviou audio não suportada)');
@@ -156,8 +190,13 @@ test('API /mensagens recebe os 4 campos', () => {
 });
 
 // --- saída da API --------------------------------------------------------------
+const saidaValidar = (tel) => ({ atendente_telefone: tel, painel_url: 'http://localhost:8000' });
+const $validar = (tel) => (nome) => {
+  assert.equal(nome, 'API validar assinatura');
+  return { first: () => ({ json: saidaValidar(tel) }) };
+};
+
 test('roteamento por ação', () => {
-  const env = { ATENDENTE_TELEFONE: '5511988880000' };
   const casos = {
     responder: [true, false],
     transferir: [true, true],
@@ -165,31 +204,31 @@ test('roteamento por ação', () => {
     ignorar: [false, false],
   };
   for (const [acao, [responde, avisa]] of Object.entries(casos)) {
-    const ctx = { $json: { acao }, $env: env };
+    const ctx = { $json: { acao }, $: $validar('5511988880000') };
     assert.equal(se('Tem resposta?', ctx), responde, `${acao} responde`);
     assert.equal(se('Avisar atendente?', ctx), avisa, `${acao} avisa`);
   }
-  assert.equal(se('Avisar atendente?', { $json: { acao: 'transferir' }, $env: {} }), false);
+  // sem atendente configurado, não avisa
+  assert.equal(se('Avisar atendente?', { $json: { acao: 'transferir' }, $: $validar('') }), false);
 });
 
-test('corpo da resposta é JSON válido mesmo com aspas e quebra de linha', () => {
+test('API enviar resposta manda telefone e texto, mesmo com aspas e quebra de linha', () => {
   const texto = 'Abrimos às 18h.\nPeça pelo "app" também.';
-  const corpo = JSON.parse(avaliar(no('Enviar resposta').parameters.jsonBody, { $json: { telefone: '5511', texto } }));
-  assert.deepEqual(corpo, {
-    messaging_product: 'whatsapp', recipient_type: 'individual', to: '5511', type: 'text',
-    text: { preview_url: false, body: texto },
-  });
-  const url = avaliar(no('Enviar resposta').parameters.url, {
-    $env: { WHATSAPP_API_VERSION: 'v23.0', WHATSAPP_PHONE_NUMBER_ID: '123' },
-  });
-  assert.equal(url, 'https://graph.facebook.com/v23.0/123/messages');
+  const p = no('API enviar resposta').parameters;
+  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/whatsapp/enviar');
+  const corpo = JSON.parse(avaliar(p.jsonBody, { $json: { telefone: '5511999990000', texto } }));
+  assert.deepEqual(corpo, { telefone: '5511999990000', texto });
 });
 
-test('aviso ao atendente leva telefone do cliente e link do painel', () => {
-  const corpo = JSON.parse(avaliar(no('Enviar aviso').parameters.jsonBody, {
+test('aviso ao atendente usa atendente_telefone e painel_url da validação', () => {
+  const p = no('API avisar atendente').parameters;
+  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/whatsapp/enviar');
+  const corpo = JSON.parse(avaliar(p.jsonBody, {
     $json: { telefone: '5511999990000', conversa_id: 7 },
-    $env: { ATENDENTE_TELEFONE: '+55 11 98888-0000', PAINEL_URL: 'http://localhost:8000' },
+    $: $validar('+55 11 98888-0000'),
   }));
-  assert.equal(corpo.to, '5511988880000');
-  assert.equal(corpo.text.body, 'Cliente 5511999990000 pediu atendimento humano.\nhttp://localhost:8000/painel/conversas/7');
+  assert.deepEqual(corpo, {
+    telefone: '5511988880000',
+    texto: 'Cliente 5511999990000 pediu atendimento humano.\nhttp://localhost:8000/painel/conversas/7',
+  });
 });

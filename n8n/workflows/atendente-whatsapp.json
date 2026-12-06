@@ -11,8 +11,8 @@
         -240
       ],
       "parameters": {
-        "content": "## 1. Verificação do webhook (GET)\nNa hora de cadastrar o webhook, a Meta chama esta URL com `hub.verify_token` e\n`hub.challenge`. Se o token bater com `WHATSAPP_VERIFY_TOKEN`, devolvemos o\nchallenge e a Meta aceita o cadastro. Senão, 403.",
-        "width": 900,
+        "content": "## 1. Verificação do webhook (GET)\nAo cadastrar o webhook, a Meta chama esta URL com `hub.mode`, `hub.verify_token` e\n`hub.challenge`. O n8n não conhece o token: ele pergunta à **API**\n(`/whatsapp/webhook/verificar`), que compara com o que está em Painel > Configurações.\nSe `valido`, devolvemos o challenge (200). Senão, 403.",
+        "width": 1000,
         "height": 420,
         "color": 4
       }
@@ -35,12 +35,51 @@
       "webhookId": "519e97ed-9161-5b07-a2b0-bb28e3b8f0e1"
     },
     {
+      "id": "d21bdd9e-541c-53a1-be10-fee70de933ab",
+      "name": "API verificar token",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/whatsapp/webhook/verificar",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "modo",
+              "value": "={{ $json.query['hub.mode'] }}"
+            },
+            {
+              "name": "token",
+              "value": "={{ $json.query['hub.verify_token'] }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "API Atendente"
+        }
+      }
+    },
+    {
       "id": "25a44935-63f7-5e61-8126-90bf9c3983b0",
       "name": "Token ok?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        240,
+        480,
         0
       ],
       "parameters": {
@@ -52,31 +91,13 @@
           },
           "conditions": [
             {
-              "id": "1d7da368-3c4e-5d1c-af05-16682ec24b52",
-              "leftValue": "={{ $json.query['hub.mode'] }}",
-              "rightValue": "subscribe",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
-              }
-            },
-            {
-              "id": "f9d31363-657f-5785-9714-26ea468fbc1f",
-              "leftValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+              "id": "5067df61-3870-57b0-9644-acd2d40ecacf",
+              "leftValue": "={{ $json.valido }}",
               "rightValue": "",
               "operator": {
-                "type": "string",
-                "operation": "notEmpty",
+                "type": "boolean",
+                "operation": "true",
                 "singleValue": true
-              }
-            },
-            {
-              "id": "bc6ebfe6-63c8-5332-9ea0-eeb09299b23e",
-              "leftValue": "={{ $json.query['hub.verify_token'] }}",
-              "rightValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
               }
             }
           ],
@@ -91,12 +112,12 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        500,
+        740,
         -100
       ],
       "parameters": {
         "respondWith": "text",
-        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "responseBody": "={{ $('Webhook verificação (GET)').item.json.query['hub.challenge'] }}",
         "options": {
           "responseCode": 200
         }
@@ -108,7 +129,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        500,
+        740,
         100
       ],
       "parameters": {
@@ -129,8 +150,8 @@
         260
       ],
       "parameters": {
-        "content": "## 2. Mensagens recebidas (POST)\n1. A Meta recebe 200 na hora (senão reenvia).\n2. **Crypto** recalcula o HMAC do corpo cru com o App Secret e o **IF** compara com\n   `X-Hub-Signature-256`. Não bateu = não veio da Meta, descarta.\n3. Eventos de status (entregue, lido) não têm `messages`: param no IF.\n4. **Split Out** separa as mensagens, **Edit Fields** monta o pedido da API e o\n   **Filter** descarta mensagem sem texto.\n5. A API decide (`acao`). O n8n só executa: responde e, se `transferir`, avisa o atendente.",
-        "width": 2260,
+        "content": "## 2. Mensagens recebidas (POST)\n1. A Meta recebe 200 na hora (senão reenvia).\n2. **API validar assinatura** manda o corpo cru e o header `X-Hub-Signature-256` para a API,\n   que confere com o App Secret (guardado cifrado no banco) e devolve `valida`, o `body`\n   já lido, o telefone do atendente e a URL do painel. Não bateu = descarta.\n3. Eventos de status (entregue, lido) não têm `messages`: param no IF.\n4. **Split Out** separa as mensagens, **Edit Fields** monta o pedido da API e o\n   **Filter** descarta mensagem sem texto.\n5. A API decide (`acao`). O n8n só executa: responde pela API (`/whatsapp/enviar`) e,\n   se `transferir`, avisa o atendente do mesmo jeito. Nenhum token da Meta passa pelo n8n.",
+        "width": 2480,
         "height": 620,
         "color": 5
       }
@@ -155,23 +176,40 @@
       "webhookId": "77495e0c-e79b-5af5-86db-c25bad5c44d2"
     },
     {
-      "id": "e5254aef-9fa7-532b-a149-ad1d243f00d9",
-      "name": "Calcular assinatura",
-      "type": "n8n-nodes-base.crypto",
-      "typeVersion": 1,
+      "id": "d9ac15bf-defe-58a9-bcf8-527c3346f42f",
+      "name": "API validar assinatura",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         220,
         500
       ],
       "parameters": {
-        "action": "hmac",
-        "type": "SHA256",
-        "binaryData": true,
-        "binaryPropertyName": "data",
-        "value": "",
-        "dataPropertyName": "assinatura_calculada",
-        "secret": "={{ $env.WHATSAPP_APP_SECRET }}",
-        "encoding": "hex"
+        "method": "POST",
+        "url": "={{ $env.API_URL }}/whatsapp/webhook/validar",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Hub-Signature-256",
+              "value": "={{ $json.headers['x-hub-signature-256'] }}"
+            }
+          ]
+        },
+        "contentType": "binaryData",
+        "inputDataFieldName": "data",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "API Atendente"
+        }
       }
     },
     {
@@ -192,22 +230,13 @@
           },
           "conditions": [
             {
-              "id": "bd897d53-cc46-5dc8-8d22-63801285ce55",
-              "leftValue": "={{ $env.WHATSAPP_APP_SECRET }}",
+              "id": "3ad9f4af-2f6a-5e4e-b1f6-b6d857c75816",
+              "leftValue": "={{ $json.valida }}",
               "rightValue": "",
               "operator": {
-                "type": "string",
-                "operation": "notEmpty",
+                "type": "boolean",
+                "operation": "true",
                 "singleValue": true
-              }
-            },
-            {
-              "id": "578f32de-b981-5f1f-85d1-d4155c635ecd",
-              "leftValue": "={{ 'sha256=' + $json.assinatura_calculada }}",
-              "rightValue": "={{ $json.headers['x-hub-signature-256'] }}",
-              "operator": {
-                "type": "string",
-                "operation": "equals"
               }
             }
           ],
@@ -235,11 +264,12 @@
           "conditions": [
             {
               "id": "b7336668-ad7b-58ed-b2dc-3e0e5ab8dbe8",
-              "leftValue": "={{ ($json.body.entry[0].changes[0].value.messages ?? []).length }}",
-              "rightValue": "0",
+              "leftValue": "={{ $json.body.entry[0].changes[0].value.messages }}",
+              "rightValue": "",
               "operator": {
-                "type": "number",
-                "operation": "gt"
+                "type": "array",
+                "operation": "notEmpty",
+                "singleValue": true
               }
             }
           ],
@@ -286,7 +316,7 @@
               "id": "bcb10bd6-cc16-5e92-8be4-36fa3b33aa5f",
               "name": "nome",
               "type": "string",
-              "value": "={{ ($('Webhook mensagens (POST)').first().json.body.entry[0].changes[0].value.contacts ?? []).find(c => c.wa_id === $json.from)?.profile?.name ?? null }}"
+              "value": "={{ ($('API validar assinatura').first().json.body.entry[0].changes[0].value.contacts ?? []).find(c => c.wa_id === $json.from)?.profile?.name ?? null }}"
             },
             {
               "id": "44bca83a-0d01-5d76-81c8-baf4b1a8deb7",
@@ -428,8 +458,8 @@
       }
     },
     {
-      "id": "2e8c962a-9a4c-5088-b690-43c6c3247acc",
-      "name": "Enviar resposta",
+      "id": "12f5f2f0-0a57-5470-9990-14dde5d37bd9",
+      "name": "API enviar resposta",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -438,12 +468,12 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://graph.facebook.com/{{ $env.WHATSAPP_API_VERSION }}/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "url": "={{ $env.API_URL }}/whatsapp/enviar",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"recipient_type\": \"individual\",\n  \"to\": \"{{ $json.telefone }}\",\n  \"type\": \"text\",\n  \"text\": { \"preview_url\": false, \"body\": {{ JSON.stringify($json.texto) }} }\n}",
+        "jsonBody": "={\n  \"telefone\": \"{{ $json.telefone }}\",\n  \"texto\": {{ JSON.stringify($json.texto) }}\n}",
         "options": {
           "timeout": 30000
         }
@@ -451,7 +481,7 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "WhatsApp Cloud API"
+          "name": "API Atendente"
         }
       }
     },
@@ -483,7 +513,7 @@
             },
             {
               "id": "2f74abd5-15cb-5374-a38a-1999535be957",
-              "leftValue": "={{ $env.ATENDENTE_TELEFONE }}",
+              "leftValue": "={{ $('API validar assinatura').first().json.atendente_telefone }}",
               "rightValue": "",
               "operator": {
                 "type": "string",
@@ -498,8 +528,8 @@
       }
     },
     {
-      "id": "542b8df1-0a4d-5ef3-ac78-662bd065b473",
-      "name": "Enviar aviso",
+      "id": "cf3adf69-4f3e-5e26-8c9d-6da3374602e4",
+      "name": "API avisar atendente",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -508,12 +538,12 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "=https://graph.facebook.com/{{ $env.WHATSAPP_API_VERSION }}/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
+        "url": "={{ $env.API_URL }}/whatsapp/enviar",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"recipient_type\": \"individual\",\n  \"to\": \"{{ $env.ATENDENTE_TELEFONE.replace(/\\D/g, '') }}\",\n  \"type\": \"text\",\n  \"text\": {\n    \"preview_url\": false,\n    \"body\": {{ JSON.stringify('Cliente ' + $json.telefone + ' pediu atendimento humano.\\n' + ($env.PAINEL_URL || '') + '/painel/conversas/' + $json.conversa_id) }}\n  }\n}",
+        "jsonBody": "={\n  \"telefone\": \"{{ $('API validar assinatura').first().json.atendente_telefone.replace(/\\D/g, '') }}\",\n  \"texto\": {{ JSON.stringify('Cliente ' + $json.telefone + ' pediu atendimento humano.\\n' + $('API validar assinatura').first().json.painel_url + '/painel/conversas/' + $json.conversa_id) }}\n}",
         "options": {
           "timeout": 30000
         }
@@ -521,13 +551,24 @@
       "credentials": {
         "httpHeaderAuth": {
           "id": "",
-          "name": "WhatsApp Cloud API"
+          "name": "API Atendente"
         }
       }
     }
   ],
   "connections": {
     "Webhook verificação (GET)": {
+      "main": [
+        [
+          {
+            "node": "API verificar token",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "API verificar token": {
       "main": [
         [
           {
@@ -560,14 +601,14 @@
       "main": [
         [
           {
-            "node": "Calcular assinatura",
+            "node": "API validar assinatura",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Calcular assinatura": {
+    "API validar assinatura": {
       "main": [
         [
           {
@@ -655,7 +696,7 @@
       "main": [
         [
           {
-            "node": "Enviar resposta",
+            "node": "API enviar resposta",
             "type": "main",
             "index": 0
           }
@@ -667,7 +708,7 @@
       "main": [
         [
           {
-            "node": "Enviar aviso",
+            "node": "API avisar atendente",
             "type": "main",
             "index": 0
           }
