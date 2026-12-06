@@ -1,0 +1,143 @@
+"""Ferramentas do agente: schemas (formato OpenAI) e execução segura.
+
+O telefone nunca é argumento: o agendamento é sempre do cliente da conversa.
+Toda falha vira {"erro": ...}; `executar` nunca levanta.
+"""
+import json
+import logging
+from dataclasses import dataclass
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.integrations.calendario import CalendarClient, CalendarError
+from app.llm import ChamadaFerramenta
+from app.services.agenda import HorarioIndisponivel, HorarioInvalido, agendar, horarios_livres
+
+log = logging.getLogger(__name__)
+
+
+@dataclass
+class Contexto:
+    session: Session
+    calendario: CalendarClient
+    telefone: str
+    nome: str | None
+    agora: datetime
+    transferir: bool = False
+
+
+def _ferramenta(nome: str, descricao: str, props: dict, obrigatorios: list[str]) -> dict:
+    return {
+        "type": "function",
+        "function": {
+            "name": nome,
+            "description": descricao,
+            "parameters": {
+                "type": "object",
+                "properties": props,
+                "required": obrigatorios,
+            },
+        },
+    }
+
+
+FERRAMENTAS: list[dict] = [
+    _ferramenta(
+        "consultar_horarios",
+        "Lista os horários livres para agendamento em um dia.",
+        {"data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"}},
+        ["data"],
+    ),
+    _ferramenta(
+        "agendar",
+        "Agenda um horário para o cliente desta conversa.",
+        {
+            "data_hora": {
+                "type": "string",
+                "description": "AAAA-MM-DDTHH:MM, horário local",
+            },
+            "nome": {"type": "string", "description": "Nome do cliente"},
+        },
+        ["data_hora"],
+    ),
+    _ferramenta(
+        "transferir_para_humano",
+        "Transfere a conversa para um atendente humano.",
+        {"motivo": {"type": "string", "description": "Motivo da transferência"}},
+        ["motivo"],
+    ),
+]
+
+
+class _ArgumentoInvalido(Exception):
+    pass
+
+
+def _texto(args: dict, chave: str) -> str:
+    valor = args.get(chave)
+    if not isinstance(valor, str) or not valor.strip():
+        raise _ArgumentoInvalido(f"Informe '{chave}'")
+    return valor.strip()
+
+
+def _consultar(ctx: Contexto, args: dict) -> dict:
+    try:
+        dia = date.fromisoformat(_texto(args, "data"))
+    except ValueError:
+        raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
+    livres = horarios_livres(ctx.session, ctx.calendario, dia, agora=ctx.agora)
+    return {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
+
+
+def _agendar(ctx: Contexto, args: dict) -> dict:
+    try:
+        inicio = datetime.strptime(_texto(args, "data_hora"), "%Y-%m-%dT%H:%M")
+    except ValueError:
+        raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
+    inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
+    nome = args.get("nome")
+    nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
+    agendar(ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, agora=ctx.agora)
+    return {"ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
+
+
+def _transferir(ctx: Contexto, args: dict) -> dict:
+    ctx.transferir = True
+    return {"ok": True}
+
+
+_EXECUTORES = {
+    "consultar_horarios": _consultar,
+    "agendar": _agendar,
+    "transferir_para_humano": _transferir,
+}
+
+
+def _json(dado: dict) -> str:
+    return json.dumps(dado, ensure_ascii=False)
+
+
+def executar(ctx: Contexto, chamada: ChamadaFerramenta) -> str:
+    funcao = _EXECUTORES.get(chamada.nome)
+    if funcao is None:
+        return _json({"erro": "Ferramenta desconhecida"})
+    args = chamada.argumentos if isinstance(chamada.argumentos, dict) else {}
+    try:
+        return _json(funcao(ctx, args))
+    except _ArgumentoInvalido as e:
+        return _json({"erro": str(e)})
+    except (HorarioInvalido, HorarioIndisponivel) as e:
+        return _json({"erro": str(e)})
+    except CalendarError:
+        log.warning("ferramenta %s: CalendarError", chamada.nome)
+        return _json({"erro": "Agenda indisponível agora"})
+    except Exception as e:  # nunca vaza para o loop do agente
+        log.error("ferramenta %s falhou: %s", chamada.nome, type(e).__name__)
+        try:
+            ctx.session.rollback()
+        except Exception:
+            pass
+        return _json({"erro": "Não foi possível concluir a ação"})

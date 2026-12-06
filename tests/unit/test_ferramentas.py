@@ -1,0 +1,95 @@
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import select
+
+from app.core.config import settings
+from app.integrations.calendario import FakeCalendar
+from app.llm import ChamadaFerramenta
+from app.models import Agendamento, Cliente
+from app.services.ferramentas import FERRAMENTAS, Contexto, executar
+
+FUSO = ZoneInfo("America/Sao_Paulo")
+AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
+TEL = "5511999990000"
+
+
+@pytest.fixture(autouse=True)
+def horario(monkeypatch):
+    monkeypatch.setattr(settings, "agenda_abre", "18:00")
+    monkeypatch.setattr(settings, "agenda_fecha", "21:00")
+    monkeypatch.setattr(settings, "agenda_dias", "0,1,2,3,4,5")
+    monkeypatch.setattr(settings, "agenda_duracao_min", 60)
+
+
+def _ctx(session, cal, agora=AGORA):
+    return Contexto(session, cal, TEL, "Ana", agora)
+
+
+def _run(ctx, nome, args):
+    return json.loads(executar(ctx, ChamadaFerramenta("c", nome, args)))
+
+
+def test_schemas():
+    nomes = [f["function"]["name"] for f in FERRAMENTAS]
+    assert nomes == ["consultar_horarios", "agendar", "transferir_para_humano"]
+    ag = FERRAMENTAS[1]["function"]["parameters"]
+    assert ag["required"] == ["data_hora"]
+    assert "telefone" not in ag["properties"]
+
+
+def test_consultar_horarios(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"})
+    assert r == {"data": "2026-12-10", "livres": ["18:00", "19:00", "20:00"]}
+
+
+def test_agendar_cria_evento_e_confirma(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "agendar", {"data_hora": "2026-12-10T19:00", "nome": "Ana"})
+    assert r == {"ok": True, "inicio": "10/12/2026 às 19:00"}
+    assert len(fake_cal.eventos) == 1
+
+
+def test_agendar_usa_telefone_da_conversa(session, fake_cal):
+    args = {"data_hora": "2026-12-10T19:00", "telefone": "5599000000000"}
+    assert _run(_ctx(session, fake_cal), "agendar", args)["ok"] is True
+    ag = session.scalars(select(Agendamento)).one()
+    assert session.get(Cliente, ag.cliente_id).telefone == TEL
+
+
+def test_agendar_horario_ocupado(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00"})
+    assert _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00"}) == {
+        "erro": "Horário indisponível"
+    }
+
+
+@pytest.mark.parametrize(
+    ("nome", "args"),
+    [
+        ("consultar_horarios", {"data": "amanhã"}),
+        ("consultar_horarios", {}),
+        ("agendar", {"data_hora": "2026-12-10"}),
+        ("agendar", {"data_hora": "2026-12-01T19:00"}),
+        ("agendar", {"data_hora": 5}),
+        ("nao_existe", {}),
+    ],
+)
+def test_ferramenta_com_argumento_invalido_devolve_erro(session, fake_cal, nome, args):
+    assert "erro" in _run(_ctx(session, fake_cal), nome, args)
+
+
+def test_agenda_fora_do_ar(session):
+    cal = FakeCalendar(falhar=True)
+    r = _run(_ctx(session, cal), "consultar_horarios", {"data": "2026-12-10"})
+    assert r == {"erro": "Agenda indisponível agora"}
+    r = _run(_ctx(session, cal), "agendar", {"data_hora": "2026-12-10T19:00"})
+    assert r == {"erro": "Agenda indisponível agora"}
+
+
+def test_transferir_marca_contexto(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    assert _run(ctx, "transferir_para_humano", {"motivo": "reclamação"}) == {"ok": True}
+    assert ctx.transferir is True
