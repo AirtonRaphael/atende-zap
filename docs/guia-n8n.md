@@ -187,6 +187,22 @@ O nó mostra um aviso vermelho enquanto a credencial não estiver escolhida.
 
 **4.8 Ativar:** use o botão de ativar/publicar no topo do editor. Só assim a Production URL (`/webhook/whatsapp`) passa a responder.
 
+**4.9 Salvar a configuração do WhatsApp no painel.** Com `CONFIG_CHAVE` no `.env` e a API recriada
+(`docker compose up -d api`, passo 4.4), abra http://localhost:8000/painel/configuracoes
+(usuário `admin`, senha do `PAINEL_SENHA`).
+
+Para os **testes locais** (Testes 1 a 7), preencha valores de mentira e clique **Salvar**:
+
+- **Segredo do app (App Secret):** `segredo-local`. É com ele que a API confere a assinatura; o script de simulação usa o mesmo valor.
+- **Telefone do atendente:** `5511988880000` (só para o aviso de transferência aparecer no Teste 5).
+- Phone number ID e token: qualquer texto, ou deixe vazio. Sem valores reais da Meta, só o envio falha (502), o resto do fluxo funciona.
+
+O **verify token** você não digita: o painel gera um e mostra no bloco **Cole isto na Meta**
+(campo "Verify token", com botão Copiar). Anote esse valor: é ele que o Teste 2 usa.
+
+**Testar conexão** e **Ativar recebimento** só fazem sentido com credenciais reais da Meta
+(Teste 8); nos testes locais, pule os dois.
+
 ## 5. Roteiro de testes manuais
 
 Faça na ordem. Cada teste isola uma camada; se algo falhar, você sabe onde olhar.
@@ -207,10 +223,10 @@ Acrescente `-H "X-API-Key: SEU_TOKEN"` (o `API_TOKEN` do `.env`); sem ele vem 40
 ### Teste 2: verificação do webhook (o que a Meta faz no cadastro)
 
 ```bash
-curl -s "localhost:5678/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=meu-token-local&hub.challenge=4242"
+curl -s "localhost:5678/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=SEU_VERIFY_TOKEN&hub.challenge=4242"
 ```
 
-Use o verify token salvo no painel. Esperado: `4242`. Agora com token errado:
+Troque `SEU_VERIFY_TOKEN` pelo verify token do bloco **Cole isto na Meta** (passo 4.9). Esperado: `4242`. Agora com token errado:
 
 ```bash
 curl -s -o /dev/null -w '%{http_code}\n' "localhost:5678/webhook/whatsapp?hub.mode=subscribe&hub.verify_token=errado&hub.challenge=4242"
@@ -220,12 +236,14 @@ Esperado: `403`. No n8n, aba **Executions**, você vê as duas execuções: em *
 
 ### Teste 3: mensagem simulada da Meta, com assinatura
 
-O script monta o mesmo JSON da Meta, assina com o App Secret que você salvou no painel e faz o POST. O `SECRET` é obrigatório (ele não está mais no `.env`):
+O script monta o mesmo JSON da Meta, assina com o App Secret que você salvou no painel (passo 4.9) e faz o POST. O `SECRET` é obrigatório (ele não está mais no `.env`):
 
 ```bash
-export SECRET=segredo-local   # o mesmo App Secret do painel
+export SECRET=segredo-local   # o App Secret salvo no painel (4.9)
 scripts/simular_webhook.sh "que horas vocês abrem?"
 ```
+
+O `export` vale para este terminal e continua valendo nos testes seguintes; se abrir outro terminal, exporte de novo.
 
 A resposta do curl é só `{"message":"Workflow was started"}`: o n8n respondeu na hora, como a Meta exige.
 Agora abra **Executions** e clique na execução mais recente. Clique em cada nó e veja a entrada e a saída:
@@ -273,7 +291,7 @@ Agora `acao: aguardar_humano`: o bot fica quieto, e os dois IFs saem por false.
 A Meta também avisa quando uma mensagem foi entregue ou lida. Simule com o arquivo de exemplo:
 
 ```bash
-SECRET=segredo-local   # o App Secret do painel
+SECRET=segredo-local   # o App Secret salvo no painel (4.9)
 CORPO=$(cat tests/fixtures/meta_status.json)
 ASS="sha256=$(printf '%s' "$CORPO" | openssl dgst -sha256 -hmac "$SECRET" | awk '{print $NF}')"
 curl -s -X POST localhost:5678/webhook/whatsapp -H 'Content-Type: application/json' -H "X-Hub-Signature-256: $ASS" --data-binary "$CORPO"
@@ -314,8 +332,8 @@ A execução deve ficar verde até **API enviar resposta**.
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | `webhook "GET whatsapp" is not registered` | Workflow não ativo | Ative o workflow (4.8) |
-| Teste 2 dá 403 com o token certo | Verify token diferente do salvo no painel, ou configuração não salva | Confira em Painel > Configurações; veja `valido` na saída de **API verificar token** |
-| Para em **Assinatura ok?** com a assinatura certa | App Secret vazio ou diferente do salvo no painel | Confira Painel > Configurações e o `SECRET` usado no script |
+| Teste 2 dá 403 com o token certo | Verify token diferente do mostrado no painel (ele é gerado, não é `meu-token-local`) | Copie o valor de "Cole isto na Meta" (4.9); veja `valido` na saída de **API verificar token** |
+| Para em **Assinatura ok?** com a assinatura certa | App Secret vazio ou diferente do salvo no painel | Confira o App Secret salvo no painel (4.9) e o `SECRET` exportado |
 | Erro "access to env vars denied" | Versão do n8n bloqueia `$env` (usado só para `API_URL`) | Confira `N8N_BLOCK_ENV_ACCESS_IN_NODE=false` no compose |
 | **API validar assinatura** diz que não há binário | Webhook sem *Raw Body* | No nó POST, *Options > Raw Body* ligado; o campo binário deve se chamar `data` |
 | Nó HTTP com aviso vermelho | Credencial não escolhida | Passo 4.7 |

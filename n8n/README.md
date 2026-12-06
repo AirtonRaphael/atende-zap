@@ -56,10 +56,11 @@ nem variáveis `WHATSAPP_*` no n8n.
    acima), escolha-a nos 5 nós HTTP e **publique** (ative) o workflow.
 3. **Painel > Configurações** (http://localhost:8000/painel/configuracoes): na Meta, em
    WhatsApp > Configuração da API, copie o **Phone number ID** e o **token**; em
-   Configurações do app > Básico, copie a **Chave secreta do app**; escolha um **verify token**
-   e informe o telefone do atendente. Use **Testar conexão**.
+   Configurações do app > Básico, copie a **Chave secreta do app**; informe o telefone do atendente
+   e clique **Salvar**. O **verify token** não é digitado: o painel gera um e o mostra no bloco
+   "Cole isto na Meta". Use **Testar conexão**.
 4. **Cole na Meta** (WhatsApp > Configuração > Webhook) a **URL de callback** e o **verify token**
-   mostrados no bloco do painel. Assine o campo **messages**.
+   mostrados no bloco "Cole isto na Meta" do painel. Assine o campo **messages**.
 5. No painel, clique **Ativar recebimento**.
 6. Mande "que horas abre?" do seu WhatsApp para o número de teste.
 
