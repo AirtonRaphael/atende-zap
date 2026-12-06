@@ -1,15 +1,30 @@
 from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 
+from app.core.config import settings
 from app.integrations.calendario import FakeCalendar
 from app.services import agenda
 
 TEL = "5511999990000"
+FUSO = ZoneInfo("America/Sao_Paulo")
 
 
-def _futuro(dias=2, hora=19) -> datetime:
-    d = datetime.now(UTC) + timedelta(days=dias)
+@pytest.fixture(autouse=True)
+def horario(monkeypatch):
+    monkeypatch.setattr(settings, "agenda_fuso", "America/Sao_Paulo")
+    monkeypatch.setattr(settings, "agenda_abre", "09:00")
+    monkeypatch.setattr(settings, "agenda_fecha", "18:00")
+    monkeypatch.setattr(settings, "agenda_dias", "0,1,2,3,4,5")
+    monkeypatch.setattr(settings, "agenda_duracao_min", 60)
+
+
+def _futuro(dias=2, hora=14) -> datetime:
+    """Dia útil (seg a sex) a pelo menos `dias` de hoje, às `hora`:00 no fuso da agenda."""
+    d = datetime.now(FUSO) + timedelta(days=dias)
+    while d.weekday() > 4:
+        d += timedelta(days=1)
     return d.replace(hour=hora, minute=0, second=0, microsecond=0)
 
 
@@ -44,16 +59,16 @@ def test_duracao_personalizada(client):
 
 def test_conflito_no_banco(client, fake_cal):
     inicio = _futuro()
-    assert _post(client, inicio).status_code == 201
+    assert _post(client, inicio, duracao_min=120).status_code == 201
     fake_cal.eventos.clear()  # provedor "esqueceu": banco ainda barra
-    r = _post(client, inicio + timedelta(minutes=30))
+    r = _post(client, inicio + timedelta(hours=1))
     assert r.status_code == 409
 
 
 def test_conflito_no_provedor(client, fake_cal):
     inicio = _futuro()
     fake_cal.criar_evento("evento externo", inicio, inicio + timedelta(hours=2), "")
-    assert _post(client, inicio + timedelta(minutes=30)).status_code == 409
+    assert _post(client, inicio + timedelta(hours=1)).status_code == 409
 
 
 def test_horarios_encostados_nao_conflitam(client):
@@ -106,3 +121,45 @@ def test_servico_rejeita_sem_fuso(session):
 def test_como_utc():
     ingenuo = datetime(2026, 1, 1, 12)
     assert agenda.como_utc(ingenuo).tzinfo is UTC
+
+
+# --- horário de atendimento -------------------------------------------------
+
+AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
+
+
+@pytest.fixture()
+def noite(monkeypatch):
+    monkeypatch.setattr(settings, "agenda_abre", "18:00")
+    monkeypatch.setattr(settings, "agenda_fecha", "21:00")
+
+
+@pytest.mark.parametrize(
+    "inicio",
+    [
+        datetime(2026, 12, 13, 19, 0, tzinfo=FUSO),  # domingo (fechado)
+        datetime(2026, 12, 10, 3, 0, tzinfo=FUSO),  # madrugada
+        datetime(2026, 12, 10, 19, 17, tzinfo=FUSO),  # fora da grade de horários
+        datetime(2026, 12, 10, 21, 0, tzinfo=FUSO),  # termina depois de fechar
+        datetime(2026, 12, 10, 17, 0, tzinfo=FUSO),  # antes de abrir
+    ],
+)
+def test_servico_rejeita_fora_do_horario_de_atendimento(session, noite, inicio):
+    cal = FakeCalendar()
+    with pytest.raises(agenda.HorarioInvalido, match="Fora do horário de atendimento"):
+        agenda.agendar(session, cal, TEL, inicio, agora=AGORA)
+    assert cal.eventos == []
+
+
+def test_servico_aceita_horario_da_grade(session, noite):
+    cal = FakeCalendar()
+    inicio = datetime(2026, 12, 10, 20, 0, tzinfo=FUSO)  # último horário do dia
+    ag, _ = agenda.agendar(session, cal, TEL, inicio, agora=AGORA)
+    assert agenda.como_utc(ag.inicio) == inicio.astimezone(UTC)
+    assert len(cal.eventos) == 1
+
+
+def test_rota_rejeita_fora_do_horario(client):
+    r = _post(client, _futuro().replace(minute=17))
+    assert r.status_code == 422
+    assert r.json()["detail"] == "Fora do horário de atendimento"

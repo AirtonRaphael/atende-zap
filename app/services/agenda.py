@@ -55,6 +55,9 @@ def agendar(
     if inicio > agora + timedelta(days=settings.agenda_max_dias):
         raise HorarioInvalido(f"Só agendamos até {settings.agenda_max_dias} dias à frente")
 
+    if not _no_horario_de_atendimento(inicio, fim):
+        raise HorarioInvalido("Fora do horário de atendimento")
+
     # banco primeiro: barato e pega reservas que o provedor ainda não refletiu
     if conflito_local(session, inicio, fim) or not calendario.livre(inicio, fim):
         raise HorarioIndisponivel("Horário indisponível")
@@ -85,6 +88,24 @@ def _hora(valor: str) -> time:
     return time(int(h), int(m))
 
 
+def _dias_abertos() -> set[int]:
+    return {int(d) for d in settings.agenda_dias.split(",") if d.strip()}
+
+
+def _no_horario_de_atendimento(inicio: datetime, fim: datetime) -> bool:
+    """Dia aberto, dentro de [abre, fecha] e alinhado à grade que `horarios_livres` oferece."""
+    fuso = ZoneInfo(settings.agenda_fuso)
+    local = inicio.astimezone(fuso)
+    if local.weekday() not in _dias_abertos():
+        return False
+    abre = datetime.combine(local.date(), _hora(settings.agenda_abre), tzinfo=fuso)
+    fecha = datetime.combine(local.date(), _hora(settings.agenda_fecha), tzinfo=fuso)
+    if local < abre or fim.astimezone(fuso) > fecha:
+        return False
+    passo = timedelta(minutes=settings.agenda_duracao_min)
+    return (local - abre) % passo == timedelta(0)
+
+
 def horarios_livres(
     session: Session,
     calendario: CalendarClient,
@@ -94,9 +115,8 @@ def horarios_livres(
     """Inícios livres do dia (no fuso da agenda), de passo `agenda_duracao_min`."""
     fuso = ZoneInfo(settings.agenda_fuso)
     agora = (agora or datetime.now(UTC)).astimezone(fuso)
-    dias_abertos = {int(d) for d in settings.agenda_dias.split(",") if d.strip()}
     if (
-        dia.weekday() not in dias_abertos
+        dia.weekday() not in _dias_abertos()
         or dia < agora.date()
         or dia > (agora + timedelta(days=settings.agenda_max_dias)).date()
     ):
