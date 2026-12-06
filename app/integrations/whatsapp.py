@@ -92,10 +92,14 @@ class WhatsAppClient:
         dados = self._chamar(
             "GET", self._phone, params={"fields": "display_phone_number,verified_name"}
         )
-        return {
-            "numero": dados.get("display_phone_number", ""),
-            "nome": dados.get("verified_name", ""),
-        }
+        numero = dados.get("display_phone_number")
+        if not numero:
+            # A Meta também aceita o ID da conta (WABA) nessa URL, mas sem campos de número.
+            raise WhatsAppError(
+                "Esse ID não é de um número de telefone. Confira se não colou o ID da conta "
+                "(WABA) no campo do ID do número."
+            )
+        return {"numero": numero, "nome": dados.get("verified_name", "")}
 
     def inscrever_app(self, waba_id: str) -> None:
         self._chamar("POST", f"{waba_id}/subscribed_apps")

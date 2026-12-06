@@ -131,6 +131,16 @@ def test_testar_conexao_ok(client, session):
     assert "EAAsegredo123" not in r.text
 
 
+def test_testar_com_id_da_conta_no_lugar_do_numero(client, session):
+    _configurar(session)
+    # a Meta aceita o ID da WABA, mas devolve campos de conta, não de número
+    _meta(lambda req: httpx.Response(200, json={"id": "111", "name": "Conta", "timezone_id": "1"}))
+    r = client.post(URL + "/testar", auth=AUTH)
+    assert r.status_code == 200
+    assert "Conectado" not in r.text
+    assert "não é de um número de telefone" in r.text
+
+
 def test_testar_conexao_erro_da_meta(client, session):
     _configurar(session)
     _meta(lambda req: httpx.Response(401, json={"error": {"code": 190}}))

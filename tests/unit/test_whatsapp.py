@@ -190,7 +190,8 @@ def test_cliente_interno_e_fechado_apos_cada_chamada(monkeypatch):
     real = httpx.Client
 
     def fabrica(*a, **kw):
-        c = real(*a, transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})), **kw)
+        resp = httpx.Response(200, json={"display_phone_number": "+1 555 0000"})
+        c = real(*a, transport=httpx.MockTransport(lambda r: resp), **kw)
         criados.append(c)
         return c
 
