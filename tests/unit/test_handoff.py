@@ -16,6 +16,8 @@ from app.services import handoff
         "posso conversar com uma pessoa?",
         "tem pessoa de verdade aí?",
         "não quero falar com robô",
+        "me passa para uma pessoa",
+        "quero falar com um atendente?",
     ],
 )
 def test_pediu_humano(texto):
@@ -29,6 +31,11 @@ def test_pediu_humano(texto):
         "reserva para 4 pessoas",
         "pizza de calabresa",
         "atende no domingo?",  # 'atende' não é 'atendente'
+        "você é humano?",  # pergunta de identidade vai para o agente, não é pedido
+        "tô falando com um atendente?",
+        "estou falando com uma pessoa?",
+        "é uma pessoa de verdade?",
+        "Vc é um robô?",
         "",
     ],
 )
@@ -62,3 +69,14 @@ def test_transferir_e_devolver():
     c.falhas_seguidas = 1
     handoff.devolver_bot(c)
     assert (c.status, c.falhas_seguidas) == (StatusConversa.bot, 0)
+
+
+def test_textos_neutros():
+    from app.services.agente import RESPOSTA_ERRO_LLM
+
+    assert handoff.TEXTO_TRANSFERENCIA == "Só um instante, já te respondo."
+    assert handoff.TEXTO_TRANSFERENCIA_PEDIDO == "Claro! Só um instante, já te respondo."
+    assert RESPOSTA_ERRO_LLM == "Desculpa, não consegui ver isso agora. Pode me mandar de novo?"
+    for t in (handoff.TEXTO_TRANSFERENCIA, handoff.TEXTO_TRANSFERENCIA_PEDIDO, RESPOSTA_ERRO_LLM):
+        assert "atendente" not in t.lower() and "robô" not in t.lower()
+    assert not hasattr(handoff, "TEXTO_TRANSFERENCIA_FALHAS")

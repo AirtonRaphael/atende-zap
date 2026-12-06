@@ -22,7 +22,7 @@ Divisão de trabalho:
   repassa a resposta. **Não guarda nenhum segredo da Meta**: validar a assinatura,
   conferir o token de verificação e enviar mensagem são rotas da API, que lê a
   configuração de Painel > Configurações (segredos cifrados no banco).
-- **FastAPI decide**: busca no FAQ, chama o LLM, decide se transfere para humano,
+- **FastAPI decide**: consulta a base de conhecimento, chama o LLM, decide se transfere para humano,
   grava o histórico. Responde ao n8n com uma **ação**:
 
 | `acao` | O que o n8n faz |
@@ -134,13 +134,14 @@ Rode na pasta do projeto. Cada passo diz o que ele faz.
 docker compose exec api alembic upgrade head
 ```
 
-**4.2 Popular o FAQ da pizzaria de exemplo:**
+**4.2 Popular a base de conhecimento da pizzaria de exemplo:**
 
 ```bash
 docker compose exec api python -m app.seed
 ```
 
-Confira: `curl localhost:8000/faq` deve listar 7 perguntas.
+A base de conhecimento (texto livre, organizado em árvore) será preenchida em Configurações > Informações,
+ainda por vir. Até lá, o texto do FAQ migrado fica em `configuracao.informacoes_texto`.
 
 **4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > Inteligência artificial,
 escolha o provedor, informe o modelo e cole a chave de API; salve e clique em **Testar IA**.

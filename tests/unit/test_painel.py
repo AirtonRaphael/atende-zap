@@ -1,7 +1,7 @@
 import pytest
 
 from app.core.config import settings
-from app.seed import seed_faq
+from tests.unit.demo_conhecimento import publicar_demo
 
 AUTH = ("admin", "segredo-teste")
 TEL = "5511999990000"
@@ -11,7 +11,7 @@ TEL = "5511999990000"
 def config_painel(monkeypatch, session):
     monkeypatch.setattr(settings, "painel_usuario", AUTH[0])
     monkeypatch.setattr(settings, "painel_senha", AUTH[1])
-    seed_faq(session)
+    publicar_demo(session)
 
 
 def _msg(client, wa_id, texto, telefone=TEL, nome=None):
@@ -53,7 +53,7 @@ def test_detalhe_mostra_historico_e_botao(client):
     conv = _msg(client, "w1", "quero falar com um atendente", nome="Ana")["conversa_id"]
     html = client.get(f"/painel/conversas/{conv}", auth=AUTH).text
     assert "quero falar com um atendente" in html
-    assert "Vou te passar para um atendente" in html
+    assert "Claro! Só um instante, já te respondo." in html
     assert "Devolver para o bot" in html
 
 

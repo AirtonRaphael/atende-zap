@@ -3,8 +3,8 @@ import pytest
 from app.llm import LLMError
 from app.models import Conversa
 from app.models.conversa import StatusConversa
-from app.seed import seed_faq
-from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_FALHAS
+from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_PEDIDO
+from tests.unit.demo_conhecimento import publicar_demo
 
 TEL = "5511999990000"
 
@@ -16,14 +16,14 @@ def _msg(client, wa_id, texto, telefone=TEL):
 
 
 @pytest.fixture(autouse=True)
-def com_faq(session):
-    seed_faq(session)
+def com_conhecimento(session):
+    publicar_demo(session)
 
 
 def test_palavra_chave_transfere_sem_chamar_llm(client, session, fake_llm):
     r = _msg(client, "w1", "quero um atendente")
     assert r["acao"] == "transferir"
-    assert r["texto"] == TEXTO_TRANSFERENCIA
+    assert r["texto"] == TEXTO_TRANSFERENCIA_PEDIDO
     assert fake_llm.chamadas == []
     assert session.get(Conversa, r["conversa_id"]).status == StatusConversa.humano
 
@@ -38,7 +38,7 @@ def test_duas_falhas_seguidas_transferem(client, fake_llm):
     assert _msg(client, "w1", "que horas abre?")["acao"] == "responder"
     r = _msg(client, "w2", "e no domingo?")
     assert r["acao"] == "transferir"
-    assert r["texto"] == TEXTO_TRANSFERENCIA_FALHAS
+    assert r["texto"] == TEXTO_TRANSFERENCIA
 
 
 def test_falha_intercalada_com_acerto_nao_transfere(client, fake_llm):
@@ -48,8 +48,8 @@ def test_falha_intercalada_com_acerto_nao_transfere(client, fake_llm):
     assert _msg(client, "w3", "e no domingo?")["acao"] == "responder"
 
 
-def test_pergunta_fora_do_faq_nao_conta_como_falha(client):
-    # o agente sempre conversa: sem item no FAQ não é falha
+def test_pergunta_fora_das_informacoes_nao_conta_como_falha(client):
+    # o agente sempre conversa: sem a informação na base não é falha
     _msg(client, "w1", "qual a capital da França?")
     assert _msg(client, "w2", "e da Itália?")["acao"] == "responder"
 
