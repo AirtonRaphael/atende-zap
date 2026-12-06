@@ -93,3 +93,25 @@ def test_transferir_marca_contexto(session, fake_cal):
     ctx = _ctx(session, fake_cal)
     assert _run(ctx, "transferir_para_humano", {"motivo": "reclamação"}) == {"ok": True}
     assert ctx.transferir is True
+
+
+def test_erro_inesperado_nao_desfaz_trabalho_do_chamador(session, fake_cal, monkeypatch):
+    cliente = Cliente(telefone=TEL, nome="Ana")
+    session.add(cliente)
+    session.flush()  # como conversa.processar: flush sem commit
+
+    def quebra(*a, **k):
+        raise RuntimeError("segredo do cliente")
+
+    monkeypatch.setattr("app.services.ferramentas.horarios_livres", quebra)
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"})
+    assert r == {"erro": "Não foi possível concluir a ação"}
+    assert cliente in session and cliente.id is not None
+    session.commit()
+    assert session.scalars(select(Cliente).where(Cliente.telefone == TEL)).one()
+
+
+def test_agendar_persiste_no_caminho_feliz(session, fake_cal):
+    _run(_ctx(session, fake_cal), "agendar", {"data_hora": "2026-12-10T20:00"})
+    session.expire_all()
+    assert len(session.scalars(select(Agendamento)).all()) == 1

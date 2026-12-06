@@ -136,8 +136,4 @@ def executar(ctx: Contexto, chamada: ChamadaFerramenta) -> str:
         return _json({"erro": "Agenda indisponível agora"})
     except Exception as e:  # nunca vaza para o loop do agente
         log.error("ferramenta %s falhou: %s", chamada.nome, type(e).__name__)
-        try:
-            ctx.session.rollback()
-        except Exception:
-            pass
         return _json({"erro": "Não foi possível concluir a ação"})
