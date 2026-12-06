@@ -1,6 +1,7 @@
 """Painel web do atendente: lista de conversas, histórico e devolver para o bot."""
 import re
 import secrets
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
@@ -217,6 +218,23 @@ def _validar(form: dict[str, str]) -> str | None:
     return None
 
 
+def _milhar(n: int) -> str:
+    return f"{n:,}".replace(",", ".")
+
+
+def _consumo_do_mes(session: Session) -> dict[str, str]:
+    """Tokens das respostas do bot no mês corrente (UTC), já formatados."""
+    inicio = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    entrada, saida, cache = session.execute(
+        select(
+            func.coalesce(func.sum(Mensagem.tokens_entrada), 0),
+            func.coalesce(func.sum(Mensagem.tokens_saida), 0),
+            func.coalesce(func.sum(Mensagem.tokens_cache), 0),
+        ).where(Mensagem.criado_em >= inicio)
+    ).one()
+    return {"entrada": _milhar(entrada), "saida": _milhar(saida), "cache": _milhar(cache)}
+
+
 def _pagina_config(
     request: Request,
     session: Session,
@@ -239,6 +257,7 @@ def _pagina_config(
             "mascara_token": configuracao.mascarar(cfg.whatsapp_token_cifrado),
             "mascara_secret": configuracao.mascarar(cfg.whatsapp_app_secret_cifrado),
             "mascara_llm": configuracao.mascarar(cfg.llm_chave_cifrada),
+            "consumo": _consumo_do_mes(session),
             "provedores": _PROVEDORES,
             "webhook_url": base + ("" if base.endswith("/") else "/") + "webhook/whatsapp",
             "ok": ok,

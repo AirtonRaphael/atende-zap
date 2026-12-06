@@ -438,3 +438,39 @@ def test_testar_ia_erro_em_portugues_sem_ecoar_chave(client, session, fake_llm, 
     r = client.post(URL + "/testar-ia", auth=AUTH)
     assert r.status_code == 200 and esperado in r.text
     assert "sk-ant-segredo9876" not in r.text and "IA respondendo" not in r.text
+
+
+def test_consumo_do_mes(client, session):
+    from datetime import UTC, datetime, timedelta
+
+    from app.models import Cliente, Conversa, Mensagem
+    from app.models.mensagem import Direcao, Origem
+
+    cli = Cliente(telefone="5511999990000")
+    session.add(cli)
+    session.flush()
+    conv = Conversa(cliente_id=cli.id)
+    session.add(conv)
+    session.flush()
+    agora = datetime.now(UTC)
+    inicio_mes = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+
+    def bot(entrada, saida, cache, quando):
+        session.add(
+            Mensagem(
+                conversa_id=conv.id, direcao=Direcao.saida, origem=Origem.bot, texto="x",
+                tokens_entrada=entrada, tokens_saida=saida, tokens_cache=cache, criado_em=quando,
+            )
+        )
+
+    bot(1200, 300, 4000, agora)
+    bot(800, 200, 1000, inicio_mes)
+    bot(None, None, None, agora)  # transferência sem IA
+    bot(99999, 99999, 99999, inicio_mes - timedelta(seconds=1))  # mês passado
+    session.commit()
+
+    html = client.get(URL, auth=AUTH).text
+    assert "Consumo do mês" in html
+    assert "2.000 tokens de entrada" in html
+    assert "500 de saída" in html and "5.000 lidos do cache" in html
+    assert "99.999" not in html and "199.998" not in html

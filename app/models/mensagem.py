@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -29,3 +29,7 @@ class Mensagem(Base):
     # unique: idempotência quando a Meta reenvia o webhook
     wa_message_id: Mapped[str | None] = mapped_column(String(128), unique=True)
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # tokens gastos nesta resposta do bot (soma das rodadas); None = não passou pelo agente
+    tokens_entrada: Mapped[int | None] = mapped_column(Integer)
+    tokens_saida: Mapped[int | None] = mapped_column(Integer)
+    tokens_cache: Mapped[int | None] = mapped_column(Integer)

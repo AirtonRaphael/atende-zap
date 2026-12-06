@@ -3,10 +3,9 @@ import pytest
 from app.models import Faq
 from app.seed import FAQ_DEMO, seed_faq
 from app.services.faq import (
-    SEM_RESPOSTA,
+    FAQ_MAX_CARACTERES,
     buscar,
-    e_sem_resposta,
-    montar_prompt,
+    formatar_todos,
     normalizar,
     pontuar,
     ranquear,
@@ -88,22 +87,32 @@ def test_buscar_sem_match_retorna_vazio(session):
     assert len(FAQ_DEMO) == 7
 
 
-def test_montar_prompt_restringe_ao_faq():
-    res = ranquear("horario", [HORARIO])
-    msgs = montar_prompt("  Que horas abre?  ", res, negocio="Loja X")
-    assert [m["role"] for m in msgs] == ["system", "user"]
-    sistema = msgs[0]["content"]
-    assert "Loja X" in sistema
-    assert SEM_RESPOSTA in sistema
-    assert "P: Qual o horário de funcionamento?\nR: resp 1" in sistema
-    assert msgs[1]["content"] == "Que horas abre?"
+def test_formatar_todos_lista_faq_ativo(session):
+    session.add_all([
+        Faq(pergunta="Abre domingo?", resposta="Sim.", palavras_chave="domingo"),
+        Faq(pergunta="Tem wifi?", resposta="Não.", palavras_chave="wifi", ativo=False),
+    ])
+    session.flush()
+    assert formatar_todos(session) == "P: Abre domingo?\nR: Sim."
 
 
-def test_montar_prompt_sem_resultados():
-    assert "(vazio)" in montar_prompt("oi", [])[0]["content"]
+def test_formatar_todos_vazio(session):
+    assert formatar_todos(session) == ""
 
 
-def test_e_sem_resposta():
-    assert e_sem_resposta(" nao_sei ")
-    assert e_sem_resposta("NAO_SEI.")
-    assert not e_sem_resposta("Abrimos às 18h.")
+def test_formatar_todos_acima_do_limite_usa_os_10_mais_relevantes(session):
+    for i in range(40):
+        session.add(Faq(pergunta=f"Pergunta {i}?", resposta="x" * 500, palavras_chave=f"k{i}"))
+    session.add(Faq(pergunta="Aceita pix?", resposta="Sim.", palavras_chave="pix"))
+    session.flush()
+    texto = formatar_todos(session, "aceita pix?")
+    assert texto.startswith("P: Aceita pix?\nR: Sim.")  # o mais relevante primeiro
+    assert texto.count("P: ") == 10
+    assert len(texto) <= FAQ_MAX_CARACTERES == 12000
+
+
+def test_formatar_todos_corta_no_limite(session):
+    for i in range(12):
+        session.add(Faq(pergunta=f"P{i}?", resposta="y" * 3000, palavras_chave=f"k{i}"))
+    session.flush()
+    assert len(formatar_todos(session, "oi")) <= FAQ_MAX_CARACTERES

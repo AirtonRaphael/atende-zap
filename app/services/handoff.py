@@ -3,7 +3,9 @@
 Transfere quando:
 1. o cliente usa uma palavra-chave ("atendente", "humano"...);
 2. o cliente pede explicitamente ("quero falar com uma pessoa");
-3. o bot falha duas vezes seguidas (FAQ sem resposta ou erro do LLM).
+3. o bot falha duas vezes seguidas (erro do LLM ou laço de ferramentas sem fim).
+
+O agente também transfere (ferramenta, IA não configurada, limite por hora).
 """
 import re
 

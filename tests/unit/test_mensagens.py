@@ -1,14 +1,16 @@
 import pytest
 from sqlalchemy import func, select
 
-from app.llm import FakeLLM, LLMError
+from app.integrations.calendario import FakeCalendar
+from app.llm import Consumo, FakeLLM, LLMError, RespostaLLM
 from app.models import Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Origem
 from app.schemas.mensagem import MensagemEntrada
 from app.seed import seed_faq
 from app.services import conversa
-from app.services.conversa import RESPOSTA_ERRO_LLM, RESPOSTA_SEM_FAQ
+from app.services.conversa import RESPOSTA_ERRO_LLM
+from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_FALHAS
 
 TEL = "5511999990000"
 
@@ -36,8 +38,9 @@ def test_responde_com_llm_e_persiste(client, session, com_faq, fake_llm):
 
     origens = list(session.scalars(select(Mensagem.origem).order_by(Mensagem.id)))
     assert origens == [Origem.cliente, Origem.bot]
-    # prompt levou o FAQ de horário
+    # prompt levou o FAQ inteiro e a mensagem do cliente
     assert "horário de funcionamento" in fake_llm.chamadas[0][0]["content"]
+    assert fake_llm.chamadas[0][-1] == {"role": "user", "content": "que horas abre?"}
 
 
 def test_webhook_repetido_e_ignorado(client, session, com_faq, fake_llm):
@@ -55,15 +58,54 @@ def test_mesma_conversa_para_mesmo_cliente(client, session, com_faq):
     assert _contar(session, Conversa) == 1
 
 
-def test_sem_faq_nao_chama_llm(client, com_faq, fake_llm):
-    r = client.post("/mensagens", json=_payload(texto="qual a capital da França?"))
-    assert r.json()["texto"] == RESPOSTA_SEM_FAQ
+def test_ola_recebe_a_resposta_do_llm(client, com_faq, fake_llm):
+    fake_llm.padrao = "Olá! Bem-vindo, como posso ajudar?"
+    r = client.post("/mensagens", json=_payload(texto="olá"))
+    assert r.json()["acao"] == "responder"
+    assert r.json()["texto"] == "Olá! Bem-vindo, como posso ajudar?"
+    assert len(fake_llm.chamadas) == 1
+
+
+def test_pergunta_fora_do_faq_tambem_chama_llm(client, com_faq, fake_llm):
+    client.post("/mensagens", json=_payload(texto="qual a capital da França?"))
+    assert len(fake_llm.chamadas) == 1
+
+
+def test_dois_erros_seguidos_transferem(client, session, com_faq, fake_llm):
+    fake_llm._fila.extend([LLMError("off"), LLMError("off")])
+    a = client.post("/mensagens", json=_payload("w1")).json()
+    assert (a["acao"], a["texto"]) == ("responder", RESPOSTA_ERRO_LLM)
+    b = client.post("/mensagens", json=_payload("w2", "e aí?")).json()
+    assert (b["acao"], b["texto"]) == ("transferir", TEXTO_TRANSFERENCIA_FALHAS)
+    assert session.get(Conversa, b["conversa_id"]).status == StatusConversa.humano
+
+
+def test_consumo_gravado_na_mensagem_do_bot(client, session, com_faq, fake_llm):
+    fake_llm._fila.append(
+        RespostaLLM("Abrimos às 18h.", [], {"role": "assistant"}, Consumo(120, 30, 800))
+    )
+    client.post("/mensagens", json=_payload())
+    cliente, bot = session.scalars(select(Mensagem).order_by(Mensagem.id)).all()
+    assert (bot.tokens_entrada, bot.tokens_saida, bot.tokens_cache) == (120, 30, 800)
+    assert (cliente.tokens_entrada, cliente.tokens_saida, cliente.tokens_cache) == (None,) * 3
+
+
+def test_transferencia_por_palavra_nao_chama_llm_nem_grava_consumo(client, session, fake_llm):
+    r = client.post("/mensagens", json=_payload(texto="quero um atendente"))
+    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
     assert fake_llm.chamadas == []
+    bot = session.scalars(select(Mensagem).where(Mensagem.origem == Origem.bot)).one()
+    assert bot.tokens_entrada is None
 
 
-def test_llm_responde_nao_sei(client, com_faq, fake_llm):
-    fake_llm.padrao = "NAO_SEI"
-    assert client.post("/mensagens", json=_payload()).json()["texto"] == RESPOSTA_SEM_FAQ
+def test_sem_ia_configurada_transfere_com_consumo_zero(client, session, fake_llm):
+    fake_llm._fila.append(LLMError("IA não configurada"))
+    r = client.post("/mensagens", json=_payload())
+    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
+    conv = session.get(Conversa, r.json()["conversa_id"])
+    assert (conv.status, conv.falhas_seguidas) == (StatusConversa.humano, 0)
+    bot = session.scalars(select(Mensagem).where(Mensagem.origem == Origem.bot)).one()
+    assert (bot.tokens_entrada, bot.tokens_saida, bot.tokens_cache) == (0, 0, 0)
 
 
 def test_llm_falha(client, com_faq, fake_llm):
@@ -107,13 +149,13 @@ def test_corrida_no_unique_vira_ignorar(session, com_faq, monkeypatch):
     monkeypatch.setattr(conversa, "ja_processada", lambda s, w: False)
     entrada = MensagemEntrada(**_payload())
     llm = FakeLLM()
-    assert conversa.processar(session, llm, entrada).acao == "responder"
-    assert conversa.processar(session, llm, entrada).acao == "ignorar"
+    assert conversa.processar(session, llm, FakeCalendar(), entrada).acao == "responder"
+    assert conversa.processar(session, llm, FakeCalendar(), entrada).acao == "ignorar"
 
 
 def test_nome_preenchido_depois(session, com_faq):
-    llm = FakeLLM()
-    conversa.processar(session, llm, MensagemEntrada(**_payload("w1")))
-    conversa.processar(session, llm, MensagemEntrada(**_payload("w2", nome="Ana")))
+    llm, cal = FakeLLM(), FakeCalendar()
+    conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w1")))
+    conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w2", nome="Ana")))
     cliente = conversa.obter_cliente(session, TEL, None)
     assert cliente.nome == "Ana"

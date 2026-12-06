@@ -1,5 +1,6 @@
 import pytest
 
+from app.llm import LLMError
 from app.models import Conversa
 from app.models.conversa import StatusConversa
 from app.seed import seed_faq
@@ -32,23 +33,25 @@ def test_depois_de_transferir_aguarda_humano(client):
     assert _msg(client, "w2", "oi?")["acao"] == "aguardar_humano"
 
 
-def test_duas_falhas_seguidas_transferem(client):
-    assert _msg(client, "w1", "qual a capital da França?")["acao"] == "responder"
-    r = _msg(client, "w2", "e da Itália?")
+def test_duas_falhas_seguidas_transferem(client, fake_llm):
+    fake_llm._fila.extend([LLMError("off"), LLMError("off")])
+    assert _msg(client, "w1", "que horas abre?")["acao"] == "responder"
+    r = _msg(client, "w2", "e no domingo?")
     assert r["acao"] == "transferir"
     assert r["texto"] == TEXTO_TRANSFERENCIA_FALHAS
 
 
-def test_falha_intercalada_com_acerto_nao_transfere(client):
-    _msg(client, "w1", "qual a capital da França?")
-    _msg(client, "w2", "que horas abre?")
-    assert _msg(client, "w3", "e da Itália?")["acao"] == "responder"
-
-
-def test_nao_sei_do_llm_conta_como_falha(client, fake_llm):
-    fake_llm.padrao = "NAO_SEI"
+def test_falha_intercalada_com_acerto_nao_transfere(client, fake_llm):
+    fake_llm._fila.extend([LLMError("off"), "Abrimos às 18h.", LLMError("off")])
     _msg(client, "w1", "que horas abre?")
-    assert _msg(client, "w2", "aceita pix?")["acao"] == "transferir"
+    _msg(client, "w2", "que horas abre?")
+    assert _msg(client, "w3", "e no domingo?")["acao"] == "responder"
+
+
+def test_pergunta_fora_do_faq_nao_conta_como_falha(client):
+    # o agente sempre conversa: sem item no FAQ não é falha
+    _msg(client, "w1", "qual a capital da França?")
+    assert _msg(client, "w2", "e da Itália?")["acao"] == "responder"
 
 
 def test_listar_filtra_por_status_e_ordena(client):
