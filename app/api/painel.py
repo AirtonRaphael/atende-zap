@@ -19,7 +19,7 @@ from app.core.config import settings
 from app.core.cripto import ChaveAusente
 from app.db.session import get_session
 from app.integrations.whatsapp import WhatsAppError
-from app.llm import LLM, LLMError, Provedor
+from app.llm import LLM, IaNaoConfiguradaError, LLMError, Provedor
 from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.services import configuracao, handoff
@@ -288,6 +288,9 @@ def salvar_configuracoes(
         configuracao.atualizar(
             session, configuracao.Alteracao(**{c: form.get(c) for c in _CAMPOS})
         )
+    except configuracao.ChaveDoNovoProvedor as e:
+        valores = {c: form[c] for c in _CAMPOS if c in form and c not in _SEGREDOS}
+        return _pagina_config(request, session, erro=str(e), form=valores)
     except ChaveAusente:
         return _pagina_config(
             request, session, erro="Defina CONFIG_CHAVE no .env e reinicie a API."
@@ -321,13 +324,15 @@ def ativar_recebimento(request: Request, session: SessionDep, http: HttpDep) -> 
 
 def _erro_ia(e: LLMError) -> str:
     """Português para o assinante; nunca repassa o texto do provedor (pode ter a chave)."""
-    texto = str(e)
-    if texto.startswith("IA não configurada"):
+    if isinstance(e, IaNaoConfiguradaError):
         return "IA não configurada: escolha o provedor, informe modelo e chave e salve."
+    texto = str(e)
     achou = re.search(r"HTTP (\d{3})", texto)
     codigo = int(achou.group(1)) if achou else None
     if codigo in (401, 403):
         return "Chave de API inválida."
+    if codigo == 400 and texto.startswith(f"{Provedor.gemini.value}:"):
+        return "Chave de API inválida."  # o Gemini responde 400 para chave inválida
     if codigo == 404:
         return "Modelo não encontrado."
     if codigo == 429:

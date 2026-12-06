@@ -5,6 +5,7 @@ from app.core.config import settings
 from app.core.cripto import ChaveAusente, SegredoIlegivel
 from app.services.configuracao import (
     Alteracao,
+    ChaveDoNovoProvedor,
     app_secret,
     atualizar,
     llm_chave,
@@ -127,3 +128,33 @@ def test_salvar_ia_sem_chave_mantem_a_atual(session):
 
 def test_llm_chave_vazia_sem_chave_cadastrada(session):
     assert llm_chave(obter(session)) == ""
+
+
+def test_trocar_provedor_sem_nova_chave_e_recusado(session):
+    atualizar(session, Alteracao(llm_provedor="openai", llm_modelo="gpt-x", llm_chave="sk-openai"))
+    for vazia in (None, "", "   "):
+        with pytest.raises(ChaveDoNovoProvedor, match="Informe a chave de API do novo provedor."):
+            atualizar(
+                session,
+                Alteracao(negocio_nome="Outro", llm_provedor="anthropic",
+                          llm_modelo="claude-haiku-5-5", llm_chave=vazia),
+            )
+        session.expire_all()
+        cfg = obter(session)
+        assert (cfg.llm_provedor, cfg.llm_modelo) == ("openai", "gpt-x")
+        assert cfg.negocio_nome != "Outro" and llm_chave(cfg) == "sk-openai"
+
+
+def test_trocar_provedor_com_nova_chave_passa(session):
+    atualizar(session, Alteracao(llm_provedor="openai", llm_modelo="gpt-x", llm_chave="sk-openai"))
+    atualizar(session, Alteracao(llm_provedor="anthropic", llm_modelo="claude-haiku-5-5",
+                                 llm_chave="sk-ant"))
+    cfg = obter(session)
+    assert cfg.llm_provedor == "anthropic" and llm_chave(cfg) == "sk-ant"
+
+
+def test_mesmo_provedor_ou_sem_chave_guardada_nao_exige_chave(session):
+    atualizar(session, Alteracao(llm_provedor="groq", llm_modelo="m"))  # nada a vazar
+    atualizar(session, Alteracao(llm_provedor="openai", llm_modelo="m", llm_chave="sk-1"))
+    atualizar(session, Alteracao(llm_provedor=" openai ", llm_modelo="m2", llm_chave=""))
+    assert obter(session).llm_modelo == "m2"

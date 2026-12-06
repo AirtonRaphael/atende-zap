@@ -9,6 +9,10 @@ from app.core.cripto import ChaveAusente, SegredoIlegivel, cifrar, decifrar
 from app.models.configuracao import Configuracao
 
 
+class ChaveDoNovoProvedor(ValueError):
+    """Trocou o provedor de IA sem informar a chave dele (a antiga iria para outra empresa)."""
+
+
 @dataclass
 class Alteracao:
     """Campos None = não mexer; segredos "" também = não mexer."""
@@ -42,7 +46,18 @@ def obter(session: Session) -> Configuracao:
 
 
 def atualizar(session: Session, alt: Alteracao) -> Configuracao:
+    """Grava a alteração. Levanta `ChaveDoNovoProvedor` (sem gravar nada) se o provedor
+    de IA muda, há chave guardada e nenhuma nova foi informada."""
     cfg = obter(session)
+    novo_provedor = (alt.llm_provedor or "").strip()
+    nova_chave = (alt.llm_chave or "").strip()
+    if (
+        novo_provedor
+        and novo_provedor != cfg.llm_provedor
+        and cfg.llm_chave_cifrada
+        and not nova_chave
+    ):
+        raise ChaveDoNovoProvedor("Informe a chave de API do novo provedor.")
     for campo in (
         "negocio_nome",
         "atendente_telefone",

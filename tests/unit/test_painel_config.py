@@ -4,7 +4,7 @@ from cryptography.fernet import Fernet
 
 from app.api.deps import get_whatsapp_http
 from app.core.config import settings
-from app.llm import LLMError
+from app.llm import IaNaoConfiguradaError, LLMError
 from app.main import app as fastapi_app
 from app.services.configuracao import Alteracao, atualizar, llm_chave, obter, token
 
@@ -429,7 +429,8 @@ def test_testar_ia_ok(client, session, fake_llm):
         ("groq: HTTP 429", "Limite ou créditos do provedor esgotados"),
         ("gemini: HTTP 500", "Erro do provedor (500)"),
         ("openai: timeout", "Erro do provedor"),
-        ("IA não configurada", "IA não configurada"),
+        ("gemini: HTTP 400", "Chave de API inválida"),
+        ("openai: HTTP 400", "Erro do provedor (400)"),
     ],
 )
 def test_testar_ia_erro_em_portugues_sem_ecoar_chave(client, session, fake_llm, erro, esperado):
@@ -438,6 +439,28 @@ def test_testar_ia_erro_em_portugues_sem_ecoar_chave(client, session, fake_llm, 
     r = client.post(URL + "/testar-ia", auth=AUTH)
     assert r.status_code == 200 and esperado in r.text
     assert "sk-ant-segredo9876" not in r.text and "IA respondendo" not in r.text
+
+
+def test_testar_ia_nao_configurada(client, session, fake_llm):
+    fake_llm.__init__([IaNaoConfiguradaError()])
+    r = client.post(URL + "/testar-ia", auth=AUTH)
+    assert "IA não configurada: escolha o provedor" in r.text
+
+
+def test_trocar_provedor_sem_nova_chave_nao_grava(client, session):
+    _ia(session)
+    r = client.post(
+        URL,
+        data={"negocio_nome": "Loja", "llm_provedor": "openai", "llm_modelo": "gpt-x",
+              "llm_chave": ""},
+        auth=AUTH,
+        follow_redirects=False,
+    )
+    assert r.status_code == 200 and "Informe a chave de API do novo provedor." in r.text
+    session.expire_all()
+    cfg = obter(session)
+    assert (cfg.llm_provedor, cfg.llm_modelo) == ("anthropic", "claude-haiku-5-5")
+    assert llm_chave(cfg) == "sk-ant-segredo9876"
 
 
 def test_consumo_do_mes(client, session):
