@@ -86,27 +86,15 @@ Informações do negócio:
 
 ---
 
-### Task 2: Horário de funcionamento por assinante (aba Negócio, dados)
+### Task 2: (removida — decisão do usuário em 06/12/2026)
 
-**Files:** Modify `app/models/configuracao.py`, `app/services/configuracao.py`, `app/services/agenda.py`, `app/core/config.py`, `.env.example`; Create `migrations/versions/0007_horario_assinante.py`; tests `tests/unit/test_agenda_horarios.py`, `tests/unit/test_configuracao.py`, `tests/unit/test_agendamentos.py`.
-
-**Interfaces:**
-- Produces: colunas em `Configuracao`: `agenda_abre: str` (String(5)), `agenda_fecha: str` (String(5)), `agenda_dias: str` (String(20)), `agenda_duracao_min: int`. Valor inicial na criação da linha = `settings.agenda_*` (o `.env` vira só padrão de instalação).
-- `Alteracao` ganha os 4 campos.
-- `configuracao.Horario` (dataclass frozen: `abre: time`, `fecha: time`, `dias: frozenset[int]`, `duracao_min: int`) e `configuracao.horario(session) -> Horario`.
-- `agenda.horarios_livres(...)` e `agenda.agendar(...)` passam a ler `configuracao.horario(session)` em vez de `settings.agenda_*` (assinaturas públicas inalteradas).
-
-- [ ] **Step 1: Testes que falham:** `test_horario_vem_da_configuracao` (muda `agenda_abre` na tabela → `horarios_livres` reflete); `test_linha_nova_herda_env`; `test_agendar_respeita_horario_da_configuracao`. Ajustar fixtures que faziam `monkeypatch.setattr(settings, "agenda_*")` para gravar na tabela.
-- [ ] **Step 2: Rodar e ver falhar.**
-- [ ] **Step 3: Implementar** (migração com `server_default` a partir dos valores atuais).
-- [ ] **Step 4: Suíte + ruff + migração.**
-- [ ] **Step 5: Commit** `feat: horário de funcionamento guardado por assinante`
+Horário de funcionamento fica na base de conhecimento (texto livre/árvore), não em colunas de `configuracao`. Sem migração 0007_horario. A agenda (`agenda.horarios_livres/agendar`) continua lendo `settings.agenda_*` do `.env`, inalterada. Nada a implementar aqui; a Task 6 não terá campos de horário na aba Negócio.
 
 ---
 
-### Task 3: Base de conhecimento em árvore (rascunho/publicado) e fim do FAQ
+### Task 3: Base de conhecimento em árvore (rascunho/publicado) e fim do FAQ (migração vira `0007_conhecimento.py`)
 
-**Files:** Create `app/models/conhecimento.py`, `app/services/conhecimento.py`, `migrations/versions/0008_conhecimento.py`; Modify `app/models/configuracao.py`, `app/models/__init__.py`, `app/main.py`, `app/seed.py`, `app/services/agente.py` (só troca a fonte de `{conhecimento}`); Delete `app/api/faq.py`, `app/models/faq.py`, `app/services/faq.py`, `tests/unit/test_faq_api.py`, `tests/unit/test_faq_service.py`; tests `tests/unit/test_conhecimento.py` (novo), `tests/unit/test_seed.py`.
+**Files:** Create `app/models/conhecimento.py`, `app/services/conhecimento.py`, `migrations/versions/0007_conhecimento.py`; Modify `app/models/configuracao.py`, `app/models/__init__.py`, `app/main.py`, `app/seed.py`, `app/services/agente.py` (só troca a fonte de `{conhecimento}`); Delete `app/api/faq.py`, `app/models/faq.py`, `app/services/faq.py`, `tests/unit/test_faq_api.py`, `tests/unit/test_faq_service.py`; tests `tests/unit/test_conhecimento.py` (novo), `tests/unit/test_seed.py`.
 
 **Interfaces:**
 - Produces:
