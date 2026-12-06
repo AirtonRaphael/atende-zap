@@ -24,13 +24,8 @@ PEDIDO_EXPLICITO = re.compile(
     r"|\bnao (quero|gosto de) (falar com )?(robo|bot|maquina)\b"
 )
 
-TEXTO_TRANSFERENCIA = (
-    "Certo! Vou te passar para um atendente. Em instantes alguém responde por aqui."
-)
-TEXTO_TRANSFERENCIA_FALHAS = (
-    "Não consegui te ajudar com isso. Vou chamar um atendente, "
-    "em instantes alguém responde por aqui."
-)
+TEXTO_TRANSFERENCIA = "Só um instante, já te respondo."
+TEXTO_TRANSFERENCIA_PEDIDO = "Claro! Só um instante, já te respondo."
 
 
 def pediu_humano(texto: str) -> bool:

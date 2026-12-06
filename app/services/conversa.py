@@ -89,7 +89,8 @@ def processar(
     if handoff.pediu_humano(entrada.texto):
         handoff.transferir(conversa)
         return _responder_bot(
-            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA, Acao.transferir
+            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA_PEDIDO,
+            Acao.transferir,
         )
 
     r = agente.responder(session, llm, calendario, conversa, entrada.telefone, cliente.nome)
@@ -102,7 +103,7 @@ def processar(
     if handoff.registrar_resultado(conversa, r.falhou):
         handoff.transferir(conversa)
         return _responder_bot(
-            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA_FALHAS,
+            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA,
             Acao.transferir, r.consumo,
         )
     return _responder_bot(

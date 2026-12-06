@@ -12,12 +12,12 @@ from app.llm import (
 )
 from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
-from app.models.mensagem import Origem
+from app.models.mensagem import Direcao, Origem
 from app.schemas.mensagem import MensagemEntrada
 from app.seed import seed_faq
 from app.services import conversa
 from app.services.conversa import RESPOSTA_ERRO_LLM
-from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_FALHAS
+from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_PEDIDO
 
 TEL = "5511999990000"
 
@@ -83,7 +83,7 @@ def test_dois_erros_seguidos_transferem(client, session, com_faq, fake_llm):
     a = client.post("/mensagens", json=_payload("w1")).json()
     assert (a["acao"], a["texto"]) == ("responder", RESPOSTA_ERRO_LLM)
     b = client.post("/mensagens", json=_payload("w2", "e aí?")).json()
-    assert (b["acao"], b["texto"]) == ("transferir", TEXTO_TRANSFERENCIA_FALHAS)
+    assert (b["acao"], b["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
     assert session.get(Conversa, b["conversa_id"]).status == StatusConversa.humano
 
 
@@ -99,7 +99,7 @@ def test_consumo_gravado_na_mensagem_do_bot(client, session, com_faq, fake_llm):
 
 def test_transferencia_por_palavra_nao_chama_llm_nem_grava_consumo(client, session, fake_llm):
     r = client.post("/mensagens", json=_payload(texto="quero um atendente"))
-    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
+    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA_PEDIDO)
     assert fake_llm.chamadas == []
     bot = session.scalars(select(Mensagem).where(Mensagem.origem == Origem.bot)).one()
     assert bot.tokens_entrada is None
@@ -189,3 +189,38 @@ def test_erro_de_banco_na_ferramenta_nao_perde_mensagens(client, session, com_fa
     textos = list(session.scalars(select(Mensagem.texto).order_by(Mensagem.id)))
     assert textos == ["que horas abre?", "Não consegui ver a agenda agora."]
     assert session.scalars(select(Cliente)).one().nome == "Ana"
+
+
+def test_pedido_explicito_usa_variante(client, fake_llm):
+    r = client.post("/mensagens", json=_payload(texto="quero falar com uma pessoa"))
+    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA_PEDIDO)
+    assert fake_llm.chamadas == []
+
+
+def test_falhas_e_limite_usam_texto_neutro(client, session, com_faq, fake_llm):
+    fake_llm._fila.extend([LLMError("off"), LLMError("off")])
+    client.post("/mensagens", json=_payload("w1"))
+    b = client.post("/mensagens", json=_payload("w2", "e aí?")).json()
+    assert b["texto"] == TEXTO_TRANSFERENCIA
+
+    from datetime import UTC, datetime
+
+    from app.services import agente
+
+    tel = "5511900000099"
+    cliente = Cliente(telefone=tel)
+    session.add(cliente)
+    session.flush()
+    conv = Conversa(cliente_id=cliente.id)
+    session.add(conv)
+    session.flush()
+    for _ in range(agente.LIMITE_RESPOSTAS_HORA):
+        session.add(
+            Mensagem(
+                conversa_id=conv.id, direcao=Direcao.saida, origem=Origem.bot, texto="x",
+                criado_em=datetime.now(UTC),
+            )
+        )
+    session.commit()
+    r = client.post("/mensagens", json={"telefone": tel, "texto": "oi", "wa_message_id": "w9"})
+    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)

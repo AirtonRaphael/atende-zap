@@ -4,7 +4,7 @@ from app.llm import LLMError
 from app.models import Conversa
 from app.models.conversa import StatusConversa
 from app.seed import seed_faq
-from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_FALHAS
+from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_PEDIDO
 
 TEL = "5511999990000"
 
@@ -23,7 +23,7 @@ def com_faq(session):
 def test_palavra_chave_transfere_sem_chamar_llm(client, session, fake_llm):
     r = _msg(client, "w1", "quero um atendente")
     assert r["acao"] == "transferir"
-    assert r["texto"] == TEXTO_TRANSFERENCIA
+    assert r["texto"] == TEXTO_TRANSFERENCIA_PEDIDO
     assert fake_llm.chamadas == []
     assert session.get(Conversa, r["conversa_id"]).status == StatusConversa.humano
 
@@ -38,7 +38,7 @@ def test_duas_falhas_seguidas_transferem(client, fake_llm):
     assert _msg(client, "w1", "que horas abre?")["acao"] == "responder"
     r = _msg(client, "w2", "e no domingo?")
     assert r["acao"] == "transferir"
-    assert r["texto"] == TEXTO_TRANSFERENCIA_FALHAS
+    assert r["texto"] == TEXTO_TRANSFERENCIA
 
 
 def test_falha_intercalada_com_acerto_nao_transfere(client, fake_llm):

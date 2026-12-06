@@ -53,7 +53,7 @@ def test_detalhe_mostra_historico_e_botao(client):
     conv = _msg(client, "w1", "quero falar com um atendente", nome="Ana")["conversa_id"]
     html = client.get(f"/painel/conversas/{conv}", auth=AUTH).text
     assert "quero falar com um atendente" in html
-    assert "Vou te passar para um atendente" in html
+    assert "Claro! Só um instante, já te respondo." in html
     assert "Devolver para o bot" in html
 
 
