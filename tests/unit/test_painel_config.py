@@ -429,7 +429,8 @@ def test_testar_ia_ok(client, session, fake_llm):
         ("groq: HTTP 429", "Limite ou créditos do provedor esgotados"),
         ("gemini: HTTP 500", "Erro do provedor (500)"),
         ("openai: timeout", "Erro do provedor"),
-        ("gemini: HTTP 400", "Chave de API inválida"),
+        ("gemini: HTTP 400 chave", "Chave de API inválida"),
+        ("gemini: HTTP 400", "Erro do provedor (400)"),
         ("openai: HTTP 400", "Erro do provedor (400)"),
     ],
 )

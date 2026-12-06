@@ -261,3 +261,57 @@ def test_anthropic_client_tem_timeout_curto_e_uma_tentativa(monkeypatch):
     llm = AnthropicLLM("k", "claude-haiku-5-5")
     assert llm._client.timeout == 12.0
     assert llm._client.max_retries == 1
+
+
+# Modelos sem raciocínio (gpt-4o, gemini 2.0...) recusam reasoning_effort com 400
+_RECUSA_ESFORCO = {"error": {"message": "Unsupported parameter: 'reasoning_effort' is not "
+                             "supported with this model.", "param": "reasoning_effort"}}
+
+
+@pytest.mark.parametrize("nome", ["openai", "gemini"])
+def test_refaz_sem_reasoning_effort_quando_o_modelo_recusa(nome):
+    from app.llm import OpenAICompativelLLM
+
+    vistos = []
+
+    def handler(req):
+        corpo = json.loads(req.content)
+        vistos.append(corpo)
+        if "reasoning_effort" in corpo:
+            return httpx.Response(400, json=_RECUSA_ESFORCO)
+        return httpx.Response(200, json={"choices": [{"message": {"content": "oi"}}]})
+
+    llm = OpenAICompativelLLM(nome, "k", "gpt-4o-mini", "http://llm", client=_client(handler))
+    assert llm.conversar(MSGS, FERRAMENTAS).texto == "oi"
+    assert len(vistos) == 2 and "reasoning_effort" not in vistos[1]
+    # a próxima chamada já vai sem o parâmetro: uma requisição só
+    assert llm.responder(MSGS) == "oi"
+    assert len(vistos) == 3 and "reasoning_effort" not in vistos[2]
+
+
+def test_outro_erro_400_nao_refaz():
+    from app.llm import OpenAICompativelLLM
+
+    vistos = []
+
+    def handler(req):
+        vistos.append(req)
+        return httpx.Response(400, json={"error": {"message": "context length exceeded"}})
+
+    llm = OpenAICompativelLLM("openai", "k", "m", "http://llm", client=_client(handler))
+    with pytest.raises(LLMError, match="HTTP 400"):
+        llm.responder(MSGS)
+    assert len(vistos) == 1
+
+
+def test_gemini_400_de_chave_invalida_e_marcado_sem_repassar_o_texto():
+    from app.llm import OpenAICompativelLLM
+
+    corpo = [{"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.",
+                        "status": "INVALID_ARGUMENT",
+                        "details": [{"reason": "API_KEY_INVALID"}]}}]
+    llm = OpenAICompativelLLM("gemini", "k", "m", "http://llm",
+                              client=_client(_json(corpo, 400)))
+    with pytest.raises(LLMError) as erro:
+        llm.responder(MSGS)
+    assert str(erro.value) == "gemini: HTTP 400 chave"

@@ -7,6 +7,20 @@ import httpx
 from app.llm.base import ChamadaFerramenta, Consumo, LLMError, Mensagens, Provedor, RespostaLLM
 
 
+class EsforcoRecusado(LLMError):
+    """O modelo não aceita `reasoning_effort` (modelos sem raciocínio respondem 400)."""
+
+
+def _motivo_400(resposta: httpx.Response) -> str:
+    """Classifica o 400 sem repassar o texto do provedor: "esforco", "chave" ou ""."""
+    corpo = resposta.text.lower()
+    if "reasoning_effort" in corpo or "reasoning effort" in corpo:
+        return "esforco"
+    if "api_key_invalid" in corpo or "api key not valid" in corpo:
+        return "chave"
+    return ""
+
+
 def _post(client: httpx.Client, url: str, payload: dict, provedor: str) -> dict:
     try:
         r = client.post(url, json=payload)
@@ -15,7 +29,12 @@ def _post(client: httpx.Client, url: str, payload: dict, provedor: str) -> dict:
     except httpx.TimeoutException as e:
         raise LLMError(f"{provedor}: timeout") from e
     except httpx.HTTPStatusError as e:
-        raise LLMError(f"{provedor}: HTTP {e.response.status_code}") from e
+        status = e.response.status_code
+        motivo = _motivo_400(e.response) if status == 400 else ""
+        if motivo == "esforco" and "reasoning_effort" in payload:
+            raise EsforcoRecusado(f"{provedor}: HTTP 400") from e
+        sufixo = " chave" if motivo == "chave" else ""
+        raise LLMError(f"{provedor}: HTTP {status}{sufixo}") from e
     except (httpx.HTTPError, ValueError) as e:
         raise LLMError(f"{provedor}: {type(e).__name__}") from e
 
@@ -88,6 +107,8 @@ class OpenAICompativelLLM:
         self.modelo = modelo
         self.temperatura = temperatura
         self.max_tokens = max_tokens
+        # vira True quando o modelo recusa reasoning_effort (gpt-4o, gemini 2.0...)
+        self._sem_esforco = False
         self._client = client or httpx.Client(
             base_url=url, timeout=timeout, headers={"Authorization": f"Bearer {api_key}"}
         )
@@ -100,7 +121,7 @@ class OpenAICompativelLLM:
                 "model": self.modelo,
                 "messages": mensagens,
                 "max_completion_tokens": self.max_tokens,
-                "reasoning_effort": "low",
+                **({} if self._sem_esforco else {"reasoning_effort": "low"}),
             }
         payload = {
             "model": self.modelo,
@@ -108,17 +129,28 @@ class OpenAICompativelLLM:
             "temperature": self.temperatura,
             "max_tokens": self.max_tokens,
         }
-        if self.nome == Provedor.gemini:
+        if self.nome == Provedor.gemini and not self._sem_esforco:
             payload["reasoning_effort"] = "low"
         return payload
+
+    def _enviar(self, montar) -> dict:
+        """POST /chat/completions; se o modelo recusar reasoning_effort, refaz uma vez sem ele."""
+        try:
+            return _post(self._client, "/chat/completions", montar(), self.nome)
+        except EsforcoRecusado:
+            self._sem_esforco = True
+            return _post(self._client, "/chat/completions", montar(), self.nome)
 
     def conversar(
         self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
     ) -> RespostaLLM:
-        payload = {**self._payload(mensagens), "tools": ferramentas}
-        if so_texto:
-            payload["tool_choice"] = "none"
-        dados = _post(self._client, "/chat/completions", payload, self.nome)
+        def montar() -> dict:
+            payload = {**self._payload(mensagens), "tools": ferramentas}
+            if so_texto:
+                payload["tool_choice"] = "none"
+            return payload
+
+        dados = self._enviar(montar)
         try:
             mensagem = dados["choices"][0]["message"]
             usage = dados.get("usage")
@@ -127,7 +159,7 @@ class OpenAICompativelLLM:
         return _resposta(mensagem, self.nome, _consumo(usage))
 
     def responder(self, mensagens: Mensagens) -> str:
-        dados = _post(self._client, "/chat/completions", self._payload(mensagens), self.nome)
+        dados = self._enviar(lambda: self._payload(mensagens))
         try:
             conteudo = dados["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as e:

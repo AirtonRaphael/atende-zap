@@ -331,8 +331,8 @@ def _erro_ia(e: LLMError) -> str:
     codigo = int(achou.group(1)) if achou else None
     if codigo in (401, 403):
         return "Chave de API inválida."
-    if codigo == 400 and texto.startswith(f"{Provedor.gemini.value}:"):
-        return "Chave de API inválida."  # o Gemini responde 400 para chave inválida
+    if codigo == 400 and re.search(r"HTTP 400 chave\b", texto):
+        return "Chave de API inválida."  # Gemini: 400 com API_KEY_INVALID
     if codigo == 404:
         return "Modelo não encontrado."
     if codigo == 429:
