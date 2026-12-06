@@ -171,7 +171,8 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
             condicao("ass-valida", "={{ $json.valida }}", "true", tipo="boolean"),
         ]),
         se("É mensagem?", (660, 500), [
-            condicao("msg-tem", "={{ $json." + VALOR + ".messages }}", "notEmpty", tipo="array"),
+            condicao("msg-tem", "={{ $json.body?.entry?.[0]?.changes?.[0]?.value?.messages }}",
+                     "notEmpty", tipo="array"),
         ]),
         no("Separar mensagens", "n8n-nodes-base.splitOut", 1, (880, 500), {
             "fieldToSplitOut": VALOR + ".messages",

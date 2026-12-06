@@ -1,8 +1,9 @@
 """Painel web do atendente: lista de conversas, histórico e devolver para o bot."""
+import re
 import secrets
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -40,7 +41,29 @@ def autenticar(cred: Annotated[HTTPBasicCredentials, Depends(basic)]) -> str:
     return cred.username
 
 
-router = APIRouter(prefix="/painel", tags=["painel"], dependencies=[Depends(autenticar)])
+def _origem(url: str) -> str:
+    partes = urlsplit(url)
+    return f"{partes.scheme}://{partes.netloc}".lower() if partes.scheme and partes.netloc else ""
+
+
+def proteger_csrf(request: Request) -> None:
+    """O HTTP Basic é reenviado pelo navegador em qualquer site: barra POST vindo de outra origem.
+
+    Sem Origin nem Referer (curl, testes) a requisição passa; o navegador sempre manda um deles.
+    """
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return
+    enviado = request.headers.get("origin") or request.headers.get("referer")
+    if enviado is None:
+        return
+    permitidas = {_origem(str(request.url)), _origem(settings.painel_url)}
+    if _origem(enviado) not in permitidas:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Origem não permitida")
+
+
+router = APIRouter(
+    prefix="/painel", tags=["painel"], dependencies=[Depends(autenticar), Depends(proteger_csrf)]
+)
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
@@ -139,6 +162,39 @@ async def _formulario(request: Request) -> dict[str, str]:
     return {k: v[-1] for k, v in parse_qs(corpo, keep_blank_values=True).items()}
 
 
+def _segredo_ilegivel(cfg) -> bool:
+    for cifrado in (cfg.whatsapp_token_cifrado, cfg.whatsapp_app_secret_cifrado):
+        if cifrado and configuracao.mascarar(cifrado) == "ilegível":
+            return True
+    return False
+
+
+_SO_DIGITOS = re.compile(r"\d*")
+
+
+def _validar(form: dict[str, str]) -> str | None:
+    """Erro em português para o primeiro campo inválido; None se tudo certo."""
+
+    def campo(nome: str) -> str | None:
+        valor = form.get(nome)
+        return None if valor is None else valor.strip()
+
+    nome = campo("negocio_nome")
+    if nome is not None and not (1 <= len(nome) <= 120):
+        return "O nome do negócio é obrigatório e deve ter até 120 caracteres."
+    tel = campo("atendente_telefone")
+    if tel and not (tel.isascii() and tel.isdigit() and 10 <= len(tel) <= 15):
+        return "Telefone do atendente: use só números, com DDI e DDD (10 a 15 dígitos)."
+    for chave, rotulo in (
+        ("whatsapp_phone_number_id", "ID do número de telefone"),
+        ("whatsapp_waba_id", "ID da conta (WABA)"),
+    ):
+        valor = campo(chave)
+        if valor and not (_SO_DIGITOS.fullmatch(valor) and valor.isascii() and len(valor) <= 40):
+            return f"{rotulo}: use só números (até 40 dígitos). Não cole o token aqui."
+    return None
+
+
 def _pagina_config(
     request: Request,
     session: Session,
@@ -146,9 +202,12 @@ def _pagina_config(
     ok: str | None = None,
     erro: str | None = None,
     status_code: int = 200,
+    form: dict[str, str] | None = None,
 ) -> HTMLResponse:
     cfg = configuracao.obter(session)
     base = settings.n8n_webhook_url
+    if erro is None and _segredo_ilegivel(cfg):
+        erro = "Token/segredo ilegível: a CONFIG_CHAVE mudou ou está vazia. Cole-os de novo."
     return templates.TemplateResponse(
         request,
         "configuracoes.html",
@@ -160,6 +219,8 @@ def _pagina_config(
             "webhook_url": base + ("" if base.endswith("/") else "/") + "webhook/whatsapp",
             "ok": ok,
             "erro": erro,
+            "sem_api_token": not settings.api_token,
+            "form": form or {},
         },
         status_code=status_code,
     )
@@ -177,6 +238,10 @@ def salvar_configuracoes(
     session: SessionDep,
     form: Annotated[dict[str, str], Depends(_formulario)],
 ) -> HTMLResponse | RedirectResponse:
+    if (erro := _validar(form)) is not None:
+        segredos = ("whatsapp_token", "whatsapp_app_secret")
+        valores = {c: form[c] for c in _CAMPOS if c in form and c not in segredos}
+        return _pagina_config(request, session, erro=erro, form=valores)
     try:
         configuracao.atualizar(
             session, configuracao.Alteracao(**{c: form.get(c) for c in _CAMPOS})

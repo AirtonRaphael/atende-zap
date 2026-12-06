@@ -32,8 +32,11 @@ class EnviarIn(BaseModel):
 @router.post("/webhook/verificar")
 def verificar(dados: VerificarIn, session: Annotated[Session, Depends(get_session)]):
     cfg = configuracao.obter(session)
-    valido = dados.modo == "subscribe" and secrets.compare_digest(
-        dados.token.encode(), cfg.whatsapp_verify_token.encode()
+    esperado = cfg.whatsapp_verify_token
+    valido = (
+        dados.modo == "subscribe"
+        and bool(esperado)
+        and secrets.compare_digest(dados.token.encode(), esperado.encode())
     )
     return {"valido": valido}
 

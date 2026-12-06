@@ -16,6 +16,12 @@ from app.services.configuracao import Alteracao, atualizar, obter
 @pytest.fixture(autouse=True)
 def chave(monkeypatch):
     monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
+    monkeypatch.setattr(settings, "api_token", "tok")
+
+
+@pytest.fixture(autouse=True)
+def _api_key(client):
+    client.headers["X-API-Key"] = "tok"
 
 
 def _assinar(corpo: bytes, segredo: str = "s") -> str:
@@ -134,11 +140,19 @@ def test_enviar_sem_configuracao(client):
     assert r.status_code == 502 and r.json() == {"erro": "WhatsApp não configurado"}
 
 
-def test_enviar_segredo_ilegivel_vira_nao_configurado(client, session, monkeypatch):
+def test_enviar_segredo_ilegivel_tem_mensagem_propria(client, session, monkeypatch):
     atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
     monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
     r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
-    assert r.status_code == 502 and r.json() == {"erro": "WhatsApp não configurado"}
+    assert r.status_code == 502
+    assert r.json() == {"erro": "Token ilegível: cole o token de novo em Configurações"}
+
+
+def test_enviar_sem_config_chave_com_token_guardado(client, session, monkeypatch):
+    atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    monkeypatch.setattr(settings, "config_chave", "")
+    r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
+    assert r.status_code == 502 and "ilegível" in r.json()["erro"]
 
 
 def test_enviar_valida_telefone(client):
@@ -146,11 +160,27 @@ def test_enviar_valida_telefone(client):
     assert r.status_code == 422
 
 
-def test_rotas_exigem_api_key(client, monkeypatch):
-    monkeypatch.setattr(settings, "api_token", "t")
+def test_rotas_exigem_api_key(client):
+    client.headers.pop("X-API-Key")
     for url in ("verificar", "validar"):
         assert client.post(f"/whatsapp/webhook/{url}", json={}).status_code == 401
     assert client.post("/whatsapp/enviar", json={}).status_code == 401
+
+
+def test_rotas_com_api_token_vazio_dao_503(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "")
+    for url in ("/whatsapp/webhook/verificar", "/whatsapp/webhook/validar", "/whatsapp/enviar"):
+        r = client.post(url, json={"telefone": "5511999990000", "texto": "oi"})
+        assert r.status_code == 503, url
+        assert r.json() == {"detail": "Defina API_TOKEN no .env para usar as rotas do WhatsApp"}
+
+
+def test_verificar_token_vazio_nunca_valido(client, session):
+    cfg = obter(session)
+    cfg.whatsapp_verify_token = ""
+    session.commit()
+    r = client.post("/whatsapp/webhook/verificar", json={"modo": "subscribe", "token": ""})
+    assert r.json() == {"valido": False}
 
 
 def test_cliente_interno_e_fechado_apos_cada_chamada(monkeypatch):

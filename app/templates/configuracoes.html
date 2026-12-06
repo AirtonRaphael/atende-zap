@@ -4,24 +4,25 @@
 <p><a class="voltar" href="/painel">← Conversas</a></p>
 <h1>Configurações</h1>
 
+{% if sem_api_token %}<p class="aviso erro" role="alert">Defina API_TOKEN no .env: sem ele as rotas /whatsapp respondem 503 e o n8n não consegue enviar nem receber mensagens.</p>{% endif %}
 {% if ok %}<p class="aviso ok" role="status">{{ ok }}</p>{% endif %}
 {% if erro %}<p class="aviso erro" role="alert">{{ erro }}</p>{% endif %}
 
 <form method="post" action="/painel/configuracoes" class="cartao" autocomplete="off">
   <h2>Negócio</h2>
   <label>Nome do negócio
-    <input name="negocio_nome" value="{{ cfg.negocio_nome }}" required>
+    <input name="negocio_nome" value="{{ form.negocio_nome if 'negocio_nome' in form else cfg.negocio_nome }}" required maxlength="120">
   </label>
   <label>Telefone do atendente (com DDI e DDD)
-    <input name="atendente_telefone" value="{{ cfg.atendente_telefone or '' }}" inputmode="tel">
+    <input name="atendente_telefone" value="{{ form.atendente_telefone if 'atendente_telefone' in form else (cfg.atendente_telefone or '') }}" inputmode="numeric" maxlength="15">
   </label>
 
   <h2>WhatsApp (Meta)</h2>
   <label>ID do número de telefone
-    <input name="whatsapp_phone_number_id" value="{{ cfg.whatsapp_phone_number_id or '' }}" inputmode="numeric">
+    <input name="whatsapp_phone_number_id" value="{{ form.whatsapp_phone_number_id if 'whatsapp_phone_number_id' in form else (cfg.whatsapp_phone_number_id or '') }}" inputmode="numeric" maxlength="40">
   </label>
   <label>ID da conta do WhatsApp Business (WABA)
-    <input name="whatsapp_waba_id" value="{{ cfg.whatsapp_waba_id or '' }}" inputmode="numeric">
+    <input name="whatsapp_waba_id" value="{{ form.whatsapp_waba_id if 'whatsapp_waba_id' in form else (cfg.whatsapp_waba_id or '') }}" inputmode="numeric" maxlength="40">
   </label>
   <label>Token de acesso
     <input type="password" name="whatsapp_token" autocomplete="off"

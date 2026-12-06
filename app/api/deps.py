@@ -33,6 +33,16 @@ def exigir_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "X-API-Key inválida")
 
 
+def exigir_api_key_estrita(x_api_key: Annotated[str | None, Header()] = None) -> None:
+    """Rotas /whatsapp enviam mensagens de verdade: sem API_TOKEN, ficam fechadas (503)."""
+    if not settings.api_token:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "Defina API_TOKEN no .env para usar as rotas do WhatsApp",
+        )
+    exigir_api_key(x_api_key)
+
+
 def get_whatsapp_http() -> httpx.Client | None:
     """None = cliente HTTP real; os testes sobrescrevem com um MockTransport."""
     return None
@@ -42,7 +52,7 @@ def criar_whatsapp(cfg: Configuracao, http: httpx.Client | None) -> WhatsAppClie
     try:
         segredo = configuracao.token(cfg)
     except (SegredoIlegivel, ChaveAusente):
-        segredo = ""
+        raise WhatsAppError("Token ilegível: cole o token de novo em Configurações") from None
     if not segredo or not cfg.whatsapp_phone_number_id:
         raise WhatsAppError("WhatsApp não configurado")
     return WhatsAppClient(

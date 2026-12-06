@@ -2,6 +2,7 @@
 import secrets
 from dataclasses import dataclass
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.cripto import ChaveAusente, SegredoIlegivel, cifrar, decifrar
@@ -29,7 +30,11 @@ def obter(session: Session) -> Configuracao:
             whatsapp_verify_token=secrets.token_urlsafe(18),
         )
         session.add(cfg)
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:  # outra requisição criou a linha primeiro
+            session.rollback()
+            cfg = session.get(Configuracao, 1)
     return cfg
 
 

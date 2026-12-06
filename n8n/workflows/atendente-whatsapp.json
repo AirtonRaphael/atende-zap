@@ -264,7 +264,7 @@
           "conditions": [
             {
               "id": "b7336668-ad7b-58ed-b2dc-3e0e5ab8dbe8",
-              "leftValue": "={{ $json.body.entry[0].changes[0].value.messages }}",
+              "leftValue": "={{ $json.body?.entry?.[0]?.changes?.[0]?.value?.messages }}",
               "rightValue": "",
               "operator": {
                 "type": "array",

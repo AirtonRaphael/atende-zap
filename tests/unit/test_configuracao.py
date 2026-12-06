@@ -72,3 +72,31 @@ def test_mascarar_sem_chave_vira_ilegivel(session, monkeypatch):
     cifrado = obter(session).whatsapp_token_cifrado
     monkeypatch.setattr(settings, "config_chave", "")
     assert mascarar(cifrado) == "ilegível"
+
+
+def test_obter_corrida_na_criacao_relê_a_linha(session, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models.configuracao import Configuracao
+
+    # outra sessão "ganha" a corrida: a linha existe, mas o get() inicial não a viu
+    outra = Configuracao(id=1, negocio_nome="Outra", whatsapp_verify_token="vt")
+    chamadas = {"n": 0}
+    real_get = session.get
+
+    def get_falso(modelo, ident, *a, **kw):
+        chamadas["n"] += 1
+        return None if chamadas["n"] == 1 else real_get(modelo, ident, *a, **kw)
+
+    real_commit = session.commit
+
+    def commit_falso():
+        session.rollback()
+        session.add(outra)
+        real_commit()  # grava a "outra" e simula o conflito para a nossa
+        raise IntegrityError("insert", {}, Exception("duplicada"))
+
+    monkeypatch.setattr(session, "get", get_falso)
+    monkeypatch.setattr(session, "commit", commit_falso)
+    cfg = obter(session)
+    assert cfg.id == 1 and cfg.negocio_nome == "Outra"

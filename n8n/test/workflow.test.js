@@ -173,6 +173,13 @@ test('evento de status para no IF "É mensagem?"', () => {
   assert.deepEqual(ramoPost(validada('meta_status.json')), []);
 });
 
+test('corpo nulo ou sem entry para no IF "É mensagem?" sem lançar erro', () => {
+  const base = { valida: true, atendente_telefone: '', painel_url: '' };
+  assert.deepEqual(ramoPost({ ...base, body: null }), []);
+  assert.deepEqual(ramoPost({ ...base, body: {} }), []);
+  assert.deepEqual(ramoPost({ ...base, body: { entry: [] } }), []);
+});
+
 test('botão, áudio e nomes de vários contatos', () => {
   const itens = ramoPost(validada('meta_misto.json'));
   assert.equal(itens.length, 2); // texto só com espaços cai no Filter

@@ -178,3 +178,123 @@ def test_bloco_meta_tem_url_e_verify_token(client, session, monkeypatch):
     assert "https://n8n.exemplo.com/webhook/whatsapp" in html
     assert verify in html
     assert html.count("Copiar") >= 2
+
+
+# ---- CSRF: Origin/Referer de outro site ----
+
+def test_post_com_origin_de_outro_site_da_403(client, session):
+    _configurar(session)
+    r = client.post(
+        URL, data={"negocio_nome": "Hack"}, auth=AUTH, headers={"Origin": "https://evil.example"}
+    )
+    assert r.status_code == 403
+    session.expire_all()
+    assert obter(session).negocio_nome != "Hack"
+    for rota in (URL + "/testar", URL + "/ativar", "/painel/conversas/1/devolver-bot"):
+        r = client.post(rota, auth=AUTH, headers={"Origin": "https://evil.example"})
+        assert r.status_code == 403, rota
+
+
+def test_post_com_referer_de_outro_site_da_403(client):
+    r = client.post(URL, data={}, auth=AUTH, headers={"Referer": "https://evil.example/x"})
+    assert r.status_code == 403
+
+
+def test_post_com_origin_null_da_403(client):
+    assert client.post(URL, data={}, auth=AUTH, headers={"Origin": "null"}).status_code == 403
+
+
+def test_post_com_origin_do_proprio_painel_passa(client):
+    for origem in ("http://testserver", "http://localhost:8000"):
+        r = client.post(
+            URL,
+            data={"negocio_nome": "Loja"},
+            auth=AUTH,
+            headers={"Origin": origem},
+            follow_redirects=False,
+        )
+        assert r.status_code == 303, origem
+
+
+def test_get_com_origin_de_fora_nao_e_barrado(client):
+    r = client.get(URL, auth=AUTH, headers={"Origin": "https://evil.example"})
+    assert r.status_code == 200
+
+
+# ---- validação dos campos ----
+
+def test_token_colado_no_campo_de_id_e_rejeitado(client, session):
+    atualizar(session, Alteracao(negocio_nome="Antigo", whatsapp_phone_number_id="111"))
+    r = client.post(
+        URL,
+        data={"negocio_nome": "Novo", "whatsapp_phone_number_id": "EAAG" + "x" * 150},
+        auth=AUTH,
+    )
+    assert r.status_code == 200 and 'role="alert"' in r.text
+    assert 'value="Novo"' in r.text  # valor digitado (não secreto) preservado
+    session.expire_all()
+    cfg = obter(session)
+    assert cfg.negocio_nome == "Antigo" and cfg.whatsapp_phone_number_id == "111"
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"negocio_nome": "   "},
+        {"negocio_nome": "x" * 121},
+        {"atendente_telefone": "123"},
+        {"atendente_telefone": "+55 (11) 9999"},
+        {"atendente_telefone": "1" * 16},
+        {"whatsapp_waba_id": "abc"},
+        {"whatsapp_phone_number_id": "1" * 41},
+    ],
+)
+def test_campos_invalidos_nao_gravam(client, session, campos):
+    atualizar(session, Alteracao(negocio_nome="Antigo"))
+    r = client.post(URL, data=campos, auth=AUTH)
+    assert r.status_code == 200 and 'role="alert"' in r.text
+    session.expire_all()
+    cfg = obter(session)
+    assert cfg.negocio_nome == "Antigo" and not cfg.atendente_telefone and not cfg.whatsapp_waba_id
+
+
+def test_campos_vazios_ou_validos_passam(client, session):
+    r = client.post(
+        URL,
+        data={
+            "negocio_nome": "Loja",
+            "atendente_telefone": "5511988880000",
+            "whatsapp_phone_number_id": "",
+            "whatsapp_waba_id": "123",
+        },
+        auth=AUTH,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+
+
+def test_inputs_tem_maxlength(client):
+    html = client.get(URL, auth=AUTH).text
+    assert html.count("maxlength=") >= 4
+
+
+# ---- avisos ----
+
+def test_aviso_quando_api_token_vazio(client):
+    assert "API_TOKEN" in client.get(URL, auth=AUTH).text
+
+
+def test_sem_aviso_com_api_token(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "t")
+    assert "Defina API_TOKEN" not in client.get(URL, auth=AUTH).text
+
+
+def test_segredo_ilegivel_mostra_banner(client, session, monkeypatch):
+    _configurar(session)
+    monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
+    r = client.get(URL, auth=AUTH)
+    assert "Token/segredo ilegível: a CONFIG_CHAVE mudou ou está vazia. Cole-os de novo." in r.text
+
+
+def test_sem_segredo_nao_mostra_banner_de_ilegivel(client):
+    assert "Token/segredo ilegível" not in client.get(URL, auth=AUTH).text
