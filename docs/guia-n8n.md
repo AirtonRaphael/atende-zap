@@ -134,14 +134,15 @@ Rode na pasta do projeto. Cada passo diz o que ele faz.
 docker compose exec api alembic upgrade head
 ```
 
-**4.2 Popular a base de conhecimento da pizzaria de exemplo:**
+**4.2 Preparar a configuração do negócio:**
 
 ```bash
 docker compose exec api python -m app.seed
 ```
 
-A base de conhecimento (texto livre, organizado em árvore) será preenchida em Configurações > Informações,
-ainda por vir. Até lá, o texto do FAQ migrado fica em `configuracao.informacoes_texto`.
+Isso só garante a linha de configuração. A base de conhecimento é preenchida em Painel >
+Configurações > Informações: escreva o texto, **Organizar**, confira o rascunho e **Publicar**.
+Até publicar, o bot transfere as perguntas sobre o negócio para uma pessoa.
 
 **4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > Inteligência artificial,
 escolha o provedor, informe o modelo e cole a chave de API; salve e clique em **Testar IA**.

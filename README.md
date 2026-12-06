@@ -24,3 +24,47 @@ Ao atualizar uma instalação que já está no ar para a versão com o agente de
    confira com `docker volume ls`).
 6. Reimporte o workflow do n8n (`make n8n-import`): o nó **API /mensagens** agora espera
    até 60 s, porque o agente pode fazer várias chamadas ao modelo.
+
+### Atualização para o agente humano (migrações 0007 a 0009)
+
+Em instalações existentes, depois de `docker compose up -d --build`, rode `make migrate`. As
+migrações `0007` (base de conhecimento), `0008` (hora da transferência para atendente) e `0009`
+(aprendizados) são obrigatórias.
+
+- O FAQ antigo foi convertido para o texto livre de **Configurações > Informações**.
+- O bot só responde sobre o negócio depois que uma árvore for **publicada**. Até lá, ele
+  transfere as perguntas sobre o negócio para uma pessoa. Abra Informações, clique em
+  **Organizar**, confira o rascunho e **Publique**.
+- O seed de demonstração (pizzaria) foi removido; `make seed` só garante a linha de configuração.
+
+## Base de conhecimento e aprendizados
+
+Em **Painel > Configurações > Informações** você mantém tudo o que o bot precisa saber sobre o
+negócio (serviços, preços, horários, endereço, pagamento, regras de cancelamento).
+
+1. Escreva ou cole o **texto livre** e salve.
+2. Clique em **Organizar**: a IA monta um rascunho em árvore de tópicos.
+3. Confira o rascunho, as **lacunas** apontadas e o **alerta de números** (valores e horários
+   que não aparecem no texto original). Edite os tópicos se precisar.
+4. Clique em **Publicar**. O bot só usa a árvore publicada; antes da primeira publicação ele
+   transfere as perguntas sobre o negócio para uma pessoa.
+
+Os horários de funcionamento que o bot informa aos clientes vêm desse texto. Já os horários
+livres da agenda continuam vindo do `.env` (`AGENDA_ABRE`, `AGENDA_FECHA`, `AGENDA_DIAS`,
+`AGENDA_DURACAO_MIN`), que são o padrão da instalação. Mantenha os dois iguais.
+
+**Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
+o bot**, as respostas dela viram aprendizados pendentes. Você aprova (podendo editar o texto) ou
+descarta. O aprovado entra na árvore publicada e também no texto livre, em "Aprendizados
+aprovados:". Nada chega ao bot sem a sua aprovação.
+
+## Atendimento pelo portal
+
+Quando uma conversa está com um atendente, ele responde direto pela tela da conversa no painel,
+sem usar o celular. O cabeçalho e o campo de mensagem ficam fixos.
+
+- O WhatsApp só permite resposta livre até 24 h depois da última mensagem do cliente. Passado
+  esse prazo, o envio é recusado com o aviso em português "Passaram mais de 24 h desde a última
+  mensagem do cliente...".
+- Responder numa conversa que ainda está com o bot assume a conversa: ela passa para o atendente.
+- A conversa aberta atualiza a cada 4 s e a lista lateral a cada 10 s, sem recarregar a página.
