@@ -155,7 +155,9 @@ def test_resposta_simples(session, conversa):
     )
     assert len(llm.chamadas) == 1
     nomes = [f["function"]["name"] for f in llm.ferramentas_vistas[0]]
-    assert nomes == ["consultar_horarios", "agendar", "transferir_para_humano"]
+    assert nomes == [
+        "consultar_horarios", "agendar", "transferir_para_humano", "consultar_informacoes"
+    ]
 
 
 def test_executa_ferramenta_e_reenvia_mensagem_bruta(session, conversa):
@@ -406,3 +408,55 @@ def test_prompt_regras_de_certeza(session, conversa):
 def test_erro_llm_nao_manda_digitar_atendente():
     assert RESPOSTA_ERRO_LLM == "Desculpa, não consegui ver isso agora. Pode me mandar de novo?"
     assert "atendente" not in RESPOSTA_ERRO_LLM.lower()
+
+
+def _arvore_grande(session):
+    filhos = [No(f"Serviço {i}", "detalhe " * 100) for i in range(12)]
+    conhecimento.substituir(session, PUBLICADO, [No("Serviços", "", filhos)])
+
+
+def test_arvore_pequena_vai_inteira(session, conversa):
+    publicar_demo(session)
+    sistema = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert "Entregamos em até 5 km" in sistema
+    assert "Índice (use consultar_informacoes" not in sistema
+
+
+def test_arvore_grande_vai_so_o_indice(session, conversa):
+    _arvore_grande(session)
+    sistema = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert "Índice (use consultar_informacoes para abrir um assunto):\n" in sistema
+    assert "Serviços > Serviço 11" in sistema
+    assert "detalhe" not in sistema
+    assert sistema.endswith(conhecimento.indice(conhecimento.ler(session, PUBLICADO)))
+
+
+def test_prompt_estavel_entre_mensagens(session, conversa):
+    _arvore_grande(session)
+    _msg(session, conversa, "oi")
+    a = montar_mensagens(session, conversa, "X", AGORA)
+    _msg(session, conversa, "quanto custa?")
+    b = montar_mensagens(session, conversa, "X", AGORA + timedelta(hours=5))
+    assert a[0] == b[0]
+
+
+def test_agente_consulta_galho_e_responde(session, conversa):
+    _arvore_grande(session)
+    _msg(session, conversa, "serviço 3?")
+    chamada = ChamadaFerramenta("c1", "consultar_informacoes", {"caminho": "Serviços > Serviço 3"})
+    llm = FakeLLM([_resp(chamadas=[chamada]), _resp("É isso.")])
+    r = _responder(session, llm, conversa)
+    assert r.texto == "É isso."
+    tool = llm.chamadas[1][-1]
+    assert json.loads(tool["content"])["caminho"] == "Serviços > Serviço 3"
+
+
+def test_laco_sobrevive_a_erro_da_ferramenta_de_consulta(session, conversa):
+    _arvore_grande(session)
+    _msg(session, conversa, "oi")
+    chamada = ChamadaFerramenta("c", "consultar_informacoes", {"caminho": "Nada"})
+    llm = FakeLLM([_resp(chamadas=[chamada]) for _ in range(3)] + [_resp("Certo.")])
+    r = _responder(session, llm, conversa)
+    assert r.texto == "Certo." and not r.falhou
+    assert len(llm.chamadas) == 4
+    assert json.loads(llm.chamadas[1][-1]["content"])["erro"] == "Assunto não encontrado"

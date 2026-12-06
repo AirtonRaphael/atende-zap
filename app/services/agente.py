@@ -49,7 +49,7 @@ Como falar:
 - Sem listas longas nem formatação; no máximo um emoji, e só se combinar.
 
 O que responder:
-1. Responda só com o que está nas informações do negócio ou no resultado das ferramentas. Nunca invente preço, horário, serviço, endereço, convênio ou política.
+1. Responda só com o que está nas informações do negócio ou no resultado das ferramentas (quando só o índice estiver listado, abra o assunto com consultar_informacoes antes de responder). Nunca invente preço, horário, serviço, endereço, convênio ou política.
 2. Se a pergunta for sobre o negócio e a resposta não estiver nas informações, ou se você não tiver certeza absoluta, use transferir_para_humano. Não diga que não sabe.
 3. Se o assunto não tiver relação com o negócio (contas, curiosidades, outros temas), use transferir_para_humano. Não responda o conteúdo.
 4. Para marcar horário: consulte os horários livres, confirme dia, hora e nome, e só então use agendar.
@@ -58,6 +58,8 @@ O que responder:
 
 Informações do negócio:
 {conhecimento}"""  # noqa: E501
+
+INTRO_INDICE = "Índice (use consultar_informacoes para abrir um assunto):\n"
 
 PROMPT_AGORA = "Agora é {dia_semana}, {data}, {hora} ({fuso})."
 
@@ -102,10 +104,13 @@ def montar_mensagens(
     session: Session, conversa: Conversa, negocio: str, agora: datetime
 ) -> Mensagens:
     historico = _historico(session, conversa)
-    saber = conhecimento.texto_completo(conhecimento.ler(session, conhecimento.PUBLICADO))
-    sistema = PROMPT_SISTEMA.format(
-        negocio=negocio, conhecimento=saber or "(nenhuma informação cadastrada)"
-    )
+    arvore = conhecimento.ler(session, conhecimento.PUBLICADO)
+    saber = conhecimento.texto_completo(arvore)
+    if not saber:
+        saber = "(nenhuma informação cadastrada)"
+    elif len(saber) > conhecimento.TAMANHO_PEQUENO:  # só o índice; o resto via ferramenta
+        saber = INTRO_INDICE + conhecimento.indice(arvore)
+    sistema = PROMPT_SISTEMA.format(negocio=negocio, conhecimento=saber)
     local = agora.astimezone(ZoneInfo(settings.agenda_fuso))
     momento = PROMPT_AGORA.format(
         dia_semana=DIAS_SEMANA[local.weekday()],

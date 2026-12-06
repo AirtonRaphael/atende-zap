@@ -4,6 +4,7 @@ O telefone nunca é argumento: o agendamento é sempre do cliente da conversa.
 Toda falha vira {"erro": ...}; `executar` nunca levanta. Erro inesperado desfaz a
 transação aberta (a mensagem do cliente já foi gravada por `conversa.processar`).
 """
+import difflib
 import json
 import logging
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient, CalendarError
 from app.llm import ChamadaFerramenta
+from app.services import conhecimento
 from app.services.agenda import HorarioIndisponivel, HorarioInvalido, agendar, horarios_livres
 
 log = logging.getLogger(__name__)
@@ -71,6 +73,17 @@ FERRAMENTAS: list[dict] = [
         {"motivo": {"type": "string", "description": "Motivo da transferência"}},
         ["motivo"],
     ),
+    _ferramenta(
+        "consultar_informacoes",
+        "Abre um assunto do índice de informações do negócio e devolve o que está cadastrado.",
+        {
+            "caminho": {
+                "type": "string",
+                "description": "Caminho do assunto no índice, ex.: Serviços > Limpeza de pele",
+            }
+        },
+        ["caminho"],
+    ),
 ]
 
 
@@ -112,10 +125,38 @@ def _transferir(ctx: Contexto, args: dict) -> dict:
     return {"ok": True}
 
 
+CAMINHOS_PROXIMOS = 5
+
+
+def _consultar_informacoes(ctx: Contexto, args: dict) -> dict:
+    caminho = _texto(args, "caminho")
+    arvore = conhecimento.ler(ctx.session, conhecimento.PUBLICADO)
+    no = conhecimento.abrir(arvore, caminho)
+    todos = conhecimento.caminhos(arvore)
+    por_normalizado = {conhecimento.normalizar(c): c for c in todos}
+    if no is None:
+        proximos = difflib.get_close_matches(
+            conhecimento.normalizar(caminho), list(por_normalizado), n=CAMINHOS_PROXIMOS,
+            cutoff=0.4,
+        )
+        return {
+            "erro": "Assunto não encontrado",
+            "caminhos_proximos": [por_normalizado[p] for p in proximos],
+        }
+    partes = [p.strip() for p in caminho.split(conhecimento.SEPARADOR.strip()) if p.strip()]
+    normal = conhecimento.SEPARADOR.join(conhecimento.normalizar(p) for p in partes)
+    return {
+        "caminho": por_normalizado.get(normal, caminho),
+        "conteudo": no.conteudo,
+        "subtopicos": [f.titulo for f in no.filhos],
+    }
+
+
 _EXECUTORES = {
     "consultar_horarios": _consultar,
     "agendar": _agendar,
     "transferir_para_humano": _transferir,
+    "consultar_informacoes": _consultar_informacoes,
 }
 
 
