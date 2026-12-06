@@ -6,11 +6,21 @@ from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
 from app.api.deps import get_calendario, get_llm
+from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_session
 from app.integrations.calendario import FakeCalendar
 from app.llm import FakeLLM
 from app.main import app as fastapi_app
+
+
+@pytest.fixture(autouse=True)
+def _isolar_settings(monkeypatch):
+    """Evita que o .env local do desenvolvedor vaze para os testes."""
+    monkeypatch.setattr(settings, "api_token", "")
+    monkeypatch.setattr(settings, "painel_senha", "")
+    monkeypatch.setattr(settings, "painel_url", "http://localhost:8000")
+    monkeypatch.setattr(settings, "config_chave", "")
 
 
 @pytest.fixture()

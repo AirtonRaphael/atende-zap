@@ -2,11 +2,16 @@ import secrets
 from functools import lru_cache
 from typing import Annotated
 
+import httpx
 from fastapi import Header, HTTPException, status
 
 from app.core.config import settings
+from app.core.cripto import ChaveAusente, SegredoIlegivel
 from app.integrations.calendario import CalendarClient, criar_calendario
+from app.integrations.whatsapp import WhatsAppClient, WhatsAppError
 from app.llm import LLM, criar_llm
+from app.models.configuracao import Configuracao
+from app.services import configuracao
 
 
 @lru_cache
@@ -26,3 +31,20 @@ def exigir_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
         return
     if not x_api_key or not secrets.compare_digest(x_api_key.encode(), esperado.encode()):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "X-API-Key inválida")
+
+
+def get_whatsapp_http() -> httpx.Client | None:
+    """None = cliente HTTP real; os testes sobrescrevem com um MockTransport."""
+    return None
+
+
+def criar_whatsapp(cfg: Configuracao, http: httpx.Client | None) -> WhatsAppClient:
+    try:
+        segredo = configuracao.token(cfg)
+    except (SegredoIlegivel, ChaveAusente):
+        segredo = ""
+    if not segredo or not cfg.whatsapp_phone_number_id:
+        raise WhatsAppError("WhatsApp não configurado")
+    return WhatsAppClient(
+        segredo, cfg.whatsapp_phone_number_id, cfg.whatsapp_api_versao, client=http
+    )

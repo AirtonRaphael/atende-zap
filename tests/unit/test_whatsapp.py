@@ -1,0 +1,153 @@
+import hashlib
+import hmac
+import json
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+
+from app.api.deps import get_whatsapp_http
+from app.core.config import settings
+from app.integrations.whatsapp import assinatura_valida
+from app.main import app as fastapi_app
+from app.services.configuracao import Alteracao, atualizar, obter
+
+
+@pytest.fixture(autouse=True)
+def chave(monkeypatch):
+    monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
+
+
+def _assinar(corpo: bytes, segredo: str = "s") -> str:
+    return "sha256=" + hmac.new(segredo.encode(), corpo, hashlib.sha256).hexdigest()
+
+
+def _meta(handler):
+    http = httpx.Client(transport=httpx.MockTransport(handler))
+    fastapi_app.dependency_overrides[get_whatsapp_http] = lambda: http
+
+
+def test_assinatura_valida_e_invalida():
+    corpo = '{"a": "ção"}'.encode()
+    assert assinatura_valida(corpo, _assinar(corpo), "s")
+    assert not assinatura_valida(corpo, _assinar(corpo, "outro"), "s")
+    assert not assinatura_valida(corpo, None, "s")
+    assert not assinatura_valida(corpo, _assinar(corpo, ""), "")
+
+
+def test_verificar_sem_configuracao(client):
+    r = client.post("/whatsapp/webhook/verificar", json={"modo": "subscribe", "token": "x"})
+    assert r.status_code == 200 and r.json() == {"valido": False}
+
+
+def test_verificar_token_certo(client, session):
+    t = obter(session).whatsapp_verify_token
+    url = "/whatsapp/webhook/verificar"
+    assert client.post(url, json={"modo": "subscribe", "token": t}).json() == {"valido": True}
+    assert client.post(url, json={"modo": "x", "token": t}).json() == {"valido": False}
+    assert client.post(url, json={"modo": "subscribe", "token": "errado"}).json() == {
+        "valido": False
+    }
+
+
+def test_validar_assinatura_bytes_exatos(client, session):
+    atualizar(session, Alteracao(whatsapp_app_secret="s"))
+    corpo = '{"entry":  [ {"x": "ação"} ]}'.encode()
+    r = client.post(
+        "/whatsapp/webhook/validar",
+        content=corpo,
+        headers={"X-Hub-Signature-256": _assinar(corpo)},
+    )
+    assert r.json()["valida"] is True
+    assert r.json()["body"] == {"entry": [{"x": "ação"}]}
+    reserial = json.dumps(json.loads(corpo)).encode()
+    r = client.post(
+        "/whatsapp/webhook/validar",
+        content=corpo,
+        headers={"X-Hub-Signature-256": _assinar(reserial)},
+    )
+    assert r.json()["valida"] is False and r.json()["body"] is None
+
+
+def test_validar_devolve_atendente_e_painel(client, session, monkeypatch):
+    monkeypatch.setattr(settings, "painel_url", "http://painel")
+    atualizar(session, Alteracao(atendente_telefone="5511999990000", whatsapp_app_secret="s"))
+    r = client.post("/whatsapp/webhook/validar", content=b"{}")
+    j = r.json()
+    assert j["valida"] is False
+    assert j["atendente_telefone"] == "5511999990000"
+    assert j["painel_url"] == "http://painel"
+
+
+def test_validar_segredo_ilegivel_nao_quebra(client, session, monkeypatch):
+    atualizar(session, Alteracao(whatsapp_app_secret="s"))
+    monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
+    corpo = b"{}"
+    r = client.post(
+        "/whatsapp/webhook/validar", content=corpo, headers={"X-Hub-Signature-256": _assinar(corpo)}
+    )
+    assert r.status_code == 200 and r.json()["valida"] is False
+
+
+def test_enviar_monta_chamada_da_meta(client, session):
+    atualizar(
+        session,
+        Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"),
+    )
+    vistos = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        vistos.append(req)
+        return httpx.Response(200, json={"messages": [{"id": "wamid.X"}]})
+
+    _meta(handler)
+    r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
+    assert r.status_code == 200 and r.json() == {"wamid": "wamid.X"}
+    req = vistos[0]
+    assert req.method == "POST" and req.url.path == "/v23.0/123/messages"
+    assert req.headers["Authorization"] == "Bearer EAA1"
+    assert json.loads(req.content) == {
+        "messaging_product": "whatsapp",
+        "to": "5511999990000",
+        "type": "text",
+        "text": {"body": "oi"},
+    }
+
+
+def test_enviar_token_vencido(client, session):
+    atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    _meta(lambda req: httpx.Response(401, json={"error": {"code": 190, "message": "x"}}))
+    r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
+    assert r.status_code == 502
+    assert r.json() == {"erro": "Token da Meta inválido ou vencido"}
+
+
+def test_enviar_codigo_desconhecido(client, session):
+    atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    _meta(lambda req: httpx.Response(400, json={"error": {"code": 999}}))
+    r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
+    assert r.status_code == 502 and r.json() == {"erro": "Erro da Meta (999)"}
+
+
+def test_enviar_sem_configuracao(client):
+    r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
+    assert r.status_code == 502 and r.json() == {"erro": "WhatsApp não configurado"}
+
+
+def test_enviar_segredo_ilegivel_vira_nao_configurado(client, session, monkeypatch):
+    atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
+    r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
+    assert r.status_code == 502 and r.json() == {"erro": "WhatsApp não configurado"}
+
+
+def test_enviar_valida_telefone(client):
+    r = client.post("/whatsapp/enviar", json={"telefone": "abc", "texto": "oi"})
+    assert r.status_code == 422
+
+
+def test_rotas_exigem_api_key(client, monkeypatch):
+    monkeypatch.setattr(settings, "api_token", "t")
+    for url in ("verificar", "validar"):
+        assert client.post(f"/whatsapp/webhook/{url}", json={}).status_code == 401
+    assert client.post("/whatsapp/enviar", json={}).status_code == 401
