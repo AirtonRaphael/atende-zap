@@ -42,16 +42,19 @@ class WhatsAppClient:
         self._token = token
         self._phone = phone_number_id
         self._versao = versao
-        self._client = client or httpx.Client(timeout=15.0)
+        self._client = client  # None: abre e fecha um cliente a cada chamada
+
+    def _requisitar(self, metodo: str, caminho: str, **kw) -> httpx.Response:
+        args = (metodo, f"{BASE}/{self._versao}/{caminho}")
+        kw["headers"] = {"Authorization": f"Bearer {self._token}"}
+        if self._client is not None:
+            return self._client.request(*args, **kw)
+        with httpx.Client(timeout=15.0) as http:
+            return http.request(*args, **kw)
 
     def _chamar(self, metodo: str, caminho: str, **kw) -> dict:
         try:
-            r = self._client.request(
-                metodo,
-                f"{BASE}/{self._versao}/{caminho}",
-                headers={"Authorization": f"Bearer {self._token}"},
-                **kw,
-            )
+            r = self._requisitar(metodo, caminho, **kw)
         except httpx.HTTPError as e:
             log.warning("WhatsApp: falha de rede (%s)", type(e).__name__)
             raise WhatsAppError("Não foi possível falar com a Meta") from e

@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block titulo %}Configurações{% endblock %}
+{% block conteudo %}
+<p><a class="voltar" href="/painel">← Conversas</a></p>
+<h1>Configurações</h1>
+
+{% if ok %}<p class="aviso ok" role="status">{{ ok }}</p>{% endif %}
+{% if erro %}<p class="aviso erro" role="alert">{{ erro }}</p>{% endif %}
+
+<form method="post" action="/painel/configuracoes" class="cartao" autocomplete="off">
+  <h2>Negócio</h2>
+  <label>Nome do negócio
+    <input name="negocio_nome" value="{{ cfg.negocio_nome }}" required>
+  </label>
+  <label>Telefone do atendente (com DDI e DDD)
+    <input name="atendente_telefone" value="{{ cfg.atendente_telefone or '' }}" inputmode="tel">
+  </label>
+
+  <h2>WhatsApp (Meta)</h2>
+  <label>ID do número de telefone
+    <input name="whatsapp_phone_number_id" value="{{ cfg.whatsapp_phone_number_id or '' }}" inputmode="numeric">
+  </label>
+  <label>ID da conta do WhatsApp Business (WABA)
+    <input name="whatsapp_waba_id" value="{{ cfg.whatsapp_waba_id or '' }}" inputmode="numeric">
+  </label>
+  <label>Token de acesso
+    <input type="password" name="whatsapp_token" autocomplete="off"
+           placeholder="{{ mascara_token or 'não configurado' }}">
+    <small>Deixe vazio para manter o atual.</small>
+  </label>
+  <label>Segredo do app (App Secret)
+    <input type="password" name="whatsapp_app_secret" autocomplete="off"
+           placeholder="{{ mascara_secret or 'não configurado' }}">
+    <small>Deixe vazio para manter o atual.</small>
+  </label>
+  <button type="submit">Salvar</button>
+</form>
+
+<section class="cartao">
+  <h2>Testar</h2>
+  <div class="acoes">
+    <form method="post" action="/painel/configuracoes/testar"><button type="submit">Testar conexão</button></form>
+    <form method="post" action="/painel/configuracoes/ativar"><button type="submit">Ativar recebimento</button></form>
+  </div>
+</section>
+
+<section class="cartao">
+  <h2>Cole isto na Meta</h2>
+  <p class="nota">Em WhatsApp &gt; Configuração &gt; Webhook.</p>
+  <div class="copiavel">
+    <label for="url-webhook">URL de callback</label>
+    <input id="url-webhook" readonly value="{{ webhook_url }}">
+    <button type="button" data-copiar="url-webhook">Copiar</button>
+  </div>
+  <div class="copiavel">
+    <label for="verify-token">Verify token</label>
+    <input id="verify-token" readonly value="{{ cfg.whatsapp_verify_token }}">
+    <button type="button" data-copiar="verify-token">Copiar</button>
+  </div>
+</section>
+
+<script>
+document.querySelectorAll("[data-copiar]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var v = document.getElementById(b.dataset.copiar).value;
+    navigator.clipboard.writeText(v).then(function () {
+      b.textContent = "Copiado";
+      setTimeout(function () { b.textContent = "Copiar"; }, 1500);
+    });
+  });
+});
+</script>
+{% endblock %}

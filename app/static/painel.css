@@ -87,3 +87,25 @@ button:hover { filter: brightness(1.1); }
   .previa { grid-column: 1 / -1; }
   .msg { max-width: 90%; }
 }
+
+.topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.topo .marca { margin: 0; max-width: none; }
+.menu { color: #fff; font-size: 14px; opacity: .85; text-decoration: none; }
+.menu:hover { opacity: 1; }
+
+.cartao {
+  background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio);
+  padding: 16px; margin: 16px 0; display: grid; gap: 12px;
+}
+.cartao h2 { margin: 0; font-size: 16px; }
+.cartao label { display: grid; gap: 4px; font-size: 14px; font-weight: 600; }
+.cartao small { font-weight: 400; color: var(--suave); }
+input {
+  font: inherit; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 8px;
+  background: #fff; color: var(--texto); width: 100%;
+}
+.cartao button { justify-self: start; }
+.aviso.ok { background: var(--verde-claro); color: var(--verde); }
+.aviso.erro { background: #fbe4e1; color: #a12a1e; }
+.copiavel { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: end; }
+.copiavel label { grid-column: 1 / -1; }

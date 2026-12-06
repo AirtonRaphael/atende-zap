@@ -55,3 +55,20 @@ def test_chave_trocada(session, monkeypatch):
     assert mascarar(cfg.whatsapp_token_cifrado) == "ilegível"
     with pytest.raises(SegredoIlegivel):
         token(cfg)
+
+
+def test_salvar_sem_chave_desfaz_campos_nao_secretos(session, monkeypatch):
+    atualizar(session, Alteracao(negocio_nome="Antigo"))
+    monkeypatch.setattr(settings, "config_chave", "")
+    with pytest.raises(ChaveAusente):
+        atualizar(session, Alteracao(negocio_nome="Novo", whatsapp_token="EAA1"))
+    session.expire_all()
+    assert obter(session).negocio_nome == "Antigo"
+    assert not session.dirty
+
+
+def test_mascarar_sem_chave_vira_ilegivel(session, monkeypatch):
+    atualizar(session, Alteracao(whatsapp_token="EAA1"))
+    cifrado = obter(session).whatsapp_token_cifrado
+    monkeypatch.setattr(settings, "config_chave", "")
+    assert mascarar(cifrado) == "ilegível"

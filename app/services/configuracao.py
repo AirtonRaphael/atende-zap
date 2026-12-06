@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
-from app.core.cripto import SegredoIlegivel, cifrar, decifrar
+from app.core.cripto import ChaveAusente, SegredoIlegivel, cifrar, decifrar
 from app.models.configuracao import Configuracao
 
 
@@ -44,10 +44,14 @@ def atualizar(session: Session, alt: Alteracao) -> Configuracao:
         valor = getattr(alt, campo)
         if valor is not None:
             setattr(cfg, campo, valor.strip())
-    if alt.whatsapp_token and alt.whatsapp_token.strip():
-        cfg.whatsapp_token_cifrado = cifrar(alt.whatsapp_token.strip())
-    if alt.whatsapp_app_secret and alt.whatsapp_app_secret.strip():
-        cfg.whatsapp_app_secret_cifrado = cifrar(alt.whatsapp_app_secret.strip())
+    try:
+        if alt.whatsapp_token and alt.whatsapp_token.strip():
+            cfg.whatsapp_token_cifrado = cifrar(alt.whatsapp_token.strip())
+        if alt.whatsapp_app_secret and alt.whatsapp_app_secret.strip():
+            cfg.whatsapp_app_secret_cifrado = cifrar(alt.whatsapp_app_secret.strip())
+    except ChaveAusente:
+        session.rollback()  # não deixa os campos não secretos pela metade
+        raise
     session.commit()
     return cfg
 
@@ -67,5 +71,5 @@ def mascarar(segredo_cifrado: str) -> str:
         return ""
     try:
         return "…" + decifrar(segredo_cifrado)[-4:]
-    except SegredoIlegivel:
+    except (SegredoIlegivel, ChaveAusente):
         return "ilegível"

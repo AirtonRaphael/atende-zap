@@ -43,5 +43,8 @@ class Settings(BaseSettings):
     # Chave Fernet que cifra os segredos guardados na tabela de configuração.
     config_chave: str = ""
 
+    # Endereço público do n8n; o webhook da Meta fica em {N8N_WEBHOOK_URL}webhook/whatsapp.
+    n8n_webhook_url: str = "http://localhost:5678/"
+
 
 settings = Settings()

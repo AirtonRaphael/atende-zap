@@ -151,3 +151,19 @@ def test_rotas_exigem_api_key(client, monkeypatch):
     for url in ("verificar", "validar"):
         assert client.post(f"/whatsapp/webhook/{url}", json={}).status_code == 401
     assert client.post("/whatsapp/enviar", json={}).status_code == 401
+
+
+def test_cliente_interno_e_fechado_apos_cada_chamada(monkeypatch):
+    from app.integrations import whatsapp as wa
+
+    criados = []
+    real = httpx.Client
+
+    def fabrica(*a, **kw):
+        c = real(*a, transport=httpx.MockTransport(lambda r: httpx.Response(200, json={})), **kw)
+        criados.append(c)
+        return c
+
+    monkeypatch.setattr(wa.httpx, "Client", fabrica)
+    wa.WhatsAppClient("t", "1").consultar_numero()
+    assert len(criados) == 1 and criados[0].is_closed

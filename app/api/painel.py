@@ -2,7 +2,9 @@
 import secrets
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import parse_qs
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -10,8 +12,11 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import criar_whatsapp, get_whatsapp_http
 from app.core.config import settings
+from app.core.cripto import ChaveAusente
 from app.db.session import get_session
+from app.integrations.whatsapp import WhatsAppError
 from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.services import configuracao, handoff
@@ -113,3 +118,95 @@ def devolver_bot(conversa_id: int, session: SessionDep) -> RedirectResponse:
         session.commit()
     # 303: o navegador volta para a conversa com GET (padrão Post/Redirect/Get)
     return RedirectResponse(f"/painel/conversas/{conversa_id}", status.HTTP_303_SEE_OTHER)
+
+
+# ---- Configurações (WhatsApp e dados do negócio) ----
+
+_AVISOS = {"salvo": "Configurações salvas.", "ativado": "Recebimento ativado."}
+_CAMPOS = (
+    "negocio_nome",
+    "atendente_telefone",
+    "whatsapp_phone_number_id",
+    "whatsapp_waba_id",
+    "whatsapp_token",
+    "whatsapp_app_secret",
+)
+
+
+async def _formulario(request: Request) -> dict[str, str]:
+    """Lê application/x-www-form-urlencoded sem depender do python-multipart."""
+    corpo = (await request.body()).decode("utf-8", "replace")
+    return {k: v[-1] for k, v in parse_qs(corpo, keep_blank_values=True).items()}
+
+
+def _pagina_config(
+    request: Request,
+    session: Session,
+    *,
+    ok: str | None = None,
+    erro: str | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    cfg = configuracao.obter(session)
+    base = settings.n8n_webhook_url
+    return templates.TemplateResponse(
+        request,
+        "configuracoes.html",
+        {
+            "negocio": cfg.negocio_nome,
+            "cfg": cfg,
+            "mascara_token": configuracao.mascarar(cfg.whatsapp_token_cifrado),
+            "mascara_secret": configuracao.mascarar(cfg.whatsapp_app_secret_cifrado),
+            "webhook_url": base + ("" if base.endswith("/") else "/") + "webhook/whatsapp",
+            "ok": ok,
+            "erro": erro,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/configuracoes", response_class=HTMLResponse)
+def configuracoes(request: Request, session: SessionDep, msg: str | None = None) -> HTMLResponse:
+    # só textos fixos: o valor de ?msg= nunca vai para o HTML
+    return _pagina_config(request, session, ok=_AVISOS.get(msg or ""))
+
+
+@router.post("/configuracoes", response_model=None)
+def salvar_configuracoes(
+    request: Request,
+    session: SessionDep,
+    form: Annotated[dict[str, str], Depends(_formulario)],
+) -> HTMLResponse | RedirectResponse:
+    try:
+        configuracao.atualizar(
+            session, configuracao.Alteracao(**{c: form.get(c) for c in _CAMPOS})
+        )
+    except ChaveAusente:
+        return _pagina_config(
+            request, session, erro="Defina CONFIG_CHAVE no .env e reinicie a API."
+        )
+    return RedirectResponse("/painel/configuracoes?msg=salvo", status.HTTP_303_SEE_OTHER)
+
+
+HttpDep = Annotated[httpx.Client | None, Depends(get_whatsapp_http)]
+
+
+@router.post("/configuracoes/testar", response_class=HTMLResponse)
+def testar_conexao(request: Request, session: SessionDep, http: HttpDep) -> HTMLResponse:
+    try:
+        info = criar_whatsapp(configuracao.obter(session), http).consultar_numero()
+    except WhatsAppError as e:
+        return _pagina_config(request, session, erro=e.mensagem)
+    return _pagina_config(request, session, ok=f"Conectado: {info['nome']} ({info['numero']})")
+
+
+@router.post("/configuracoes/ativar", response_class=HTMLResponse)
+def ativar_recebimento(request: Request, session: SessionDep, http: HttpDep) -> HTMLResponse:
+    cfg = configuracao.obter(session)
+    if not cfg.whatsapp_waba_id:
+        return _pagina_config(request, session, erro="Informe o ID da conta (WABA) e salve.")
+    try:
+        criar_whatsapp(cfg, http).inscrever_app(cfg.whatsapp_waba_id)
+    except WhatsAppError as e:
+        return _pagina_config(request, session, erro=e.mensagem)
+    return _pagina_config(request, session, ok=_AVISOS["ativado"])
