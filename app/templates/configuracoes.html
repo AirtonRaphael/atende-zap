@@ -28,8 +28,7 @@ no app que você criou para o WhatsApp.</p>
   <h2>WhatsApp (Meta)</h2>
   <label>ID do número de telefone (Phone number ID)
     <input name="whatsapp_phone_number_id" value="{{ form.whatsapp_phone_number_id if 'whatsapp_phone_number_id' in form else (cfg.whatsapp_phone_number_id or '') }}" inputmode="numeric" maxlength="40" placeholder="106540352242922">
-    <small>Identifica o número que envia as mensagens. Não é o telefone em si:
-      ex.: o número <code>+1 555 644 1950</code> tem um ID como <code>106540352242922</code>.<br>
+    <small>Identificador do número que envia as mensagens.<br>
       <b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração da API, abaixo do número em "De".</small>
   </label>
   <label>ID da conta do WhatsApp Business (WABA)
