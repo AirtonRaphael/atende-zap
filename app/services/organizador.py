@@ -48,7 +48,7 @@ class ResultadoOrganizacao:
     numeros_ausentes: list[str]
 
 
-def _extrair_json(bruto: str) -> Any:
+def extrair_json(bruto: str) -> Any:
     texto = bruto.strip()
     bloco = _BLOCO.search(texto)
     if bloco:
@@ -111,7 +111,7 @@ def organizar(llm: LLM, texto: str) -> ResultadoOrganizacao:
     bruto = llm.responder(
         [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": texto}]
     )
-    dados = _extrair_json(bruto)
+    dados = extrair_json(bruto)
     if not isinstance(dados, dict):
         raise OrganizacaoInvalida("Formato inesperado na resposta da IA.")
     nos = _converter(dados.get("nos"), 1)

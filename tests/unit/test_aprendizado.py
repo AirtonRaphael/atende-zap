@@ -200,3 +200,24 @@ def test_devolver_redireciona_com_aviso(client, session):
     assert "1 aprendizado(s) para revisar em Configurações &gt; Aprendizados" in html
     html = client.get(f"/painel/conversas/{conv.id}?msg=<script>", auth=AUTH).text
     assert "<script>" not in html.split("<main")[1].split("<script")[0]
+
+
+def test_aprovar_e_atomico_se_a_gravacao_falha(session, monkeypatch):
+    conv = _conversa(session)
+    a = _pendente(session, conv)
+    aid = a.id
+    cfg = configuracao.obter(session)
+    real_commit = session.commit
+
+    def commit_falha_depois_do_texto():
+        if cfg.informacoes_texto:  # a árvore já foi escrita; falha no passo final
+            raise RuntimeError("falha no commit")
+        real_commit()
+
+    monkeypatch.setattr(session, "commit", commit_falha_depois_do_texto)
+    with pytest.raises(RuntimeError):
+        aprendizado.aprovar(session, aid, a.pergunta, a.resposta, a.caminho_sugerido)
+    monkeypatch.setattr(session, "commit", real_commit)
+    assert conhecimento.ler(session, PUBLICADO) == []
+    assert session.get(Aprendizado, aid).status == "pendente"
+    assert configuracao.obter(session).informacoes_texto == ""

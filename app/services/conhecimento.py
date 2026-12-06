@@ -186,9 +186,9 @@ def _anexar_na_versao(session: Session, versao: str, partes: list[str], texto: s
     linha.conteudo = f"{linha.conteudo}\n{texto}" if linha.conteudo else texto
 
 
-def anexar(session: Session, caminho: str, texto: str) -> None:
+def anexar(session: Session, caminho: str, texto: str, commit: bool = True) -> None:
     """Acrescenta `texto` ao nó do caminho, criando os que faltam, no publicado e no
-    rascunho (se houver um)."""
+    rascunho (se houver um). Com `commit=False` quem chama confirma a transação."""
     partes = _partes(caminho)
     if not partes or len(partes) > PROFUNDIDADE_MAX:
         raise ValueError("Caminho inválido.")
@@ -197,4 +197,5 @@ def anexar(session: Session, caminho: str, texto: str) -> None:
         versoes.append(RASCUNHO)
     for versao in versoes:
         _anexar_na_versao(session, versao, partes, texto)
-    session.commit()
+    if commit:
+        session.commit()

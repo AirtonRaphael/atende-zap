@@ -14,7 +14,7 @@ from app.models.aprendizado import Aprendizado
 from app.models.mensagem import Origem
 from app.services import configuracao, conhecimento
 from app.services.conhecimento import PROFUNDIDADE_MAX, TEXTO_MAX
-from app.services.organizador import OrganizacaoInvalida, _extrair_json
+from app.services.organizador import OrganizacaoInvalida, extrair_json
 
 PENDENTE, APROVADO, DESCARTADO = "pendente", "aprovado", "descartado"
 CABECALHO = "Aprendizados aprovados:"
@@ -79,7 +79,7 @@ def extrair(llm: LLM, trecho: list[Mensagem], indice: str) -> list[tuple[str, st
     bruto = llm.responder(
         [{"role": "system", "content": sistema}, {"role": "user", "content": _como_texto(trecho)}]
     )
-    dados = _extrair_json(bruto)
+    dados = extrair_json(bruto)
     itens = dados.get("aprendizados") if isinstance(dados, dict) else None
     if not isinstance(itens, list):
         raise OrganizacaoInvalida("Formato inesperado na resposta da IA.")
@@ -155,11 +155,15 @@ def aprovar(
             f"O texto das informações passaria de {TEXTO_MAX} caracteres. "
             "Reduza o texto em Informações antes de aprovar."
         )
-    conhecimento.anexar(session, caminho, par)  # commit próprio
-    cfg.informacoes_texto = novo
-    a.pergunta, a.resposta, a.caminho_sugerido = pergunta, resposta, caminho
-    a.status = APROVADO
-    session.commit()
+    try:  # um único commit: árvore, texto livre e status juntos ou nada
+        conhecimento.anexar(session, caminho, par, commit=False)
+        cfg.informacoes_texto = novo
+        a.pergunta, a.resposta, a.caminho_sugerido = pergunta, resposta, caminho
+        a.status = APROVADO
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
 
 
 def descartar(session: Session, aprendizado_id: int) -> None:
