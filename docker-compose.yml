@@ -30,12 +30,10 @@ services:
       N8N_HOST: localhost
       WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
       GENERIC_TIMEZONE: America/Sao_Paulo
-      # o workflow lê a config por $env e usa crypto para validar a assinatura da Meta
+      # o workflow lê configuração por $env. Tokens de API (API_TOKEN, WHATSAPP_TOKEN)
+      # não entram aqui: ficam em Credentials, dentro do n8n.
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
-      NODE_FUNCTION_ALLOW_BUILTIN: crypto
       API_URL: http://api:8000
-      API_TOKEN: ${API_TOKEN}
-      WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
       WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID}
       WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN}
       WHATSAPP_APP_SECRET: ${WHATSAPP_APP_SECRET}

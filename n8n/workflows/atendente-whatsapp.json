@@ -2,6 +2,22 @@
   "name": "Atendente WhatsApp",
   "nodes": [
     {
+      "id": "936ab756-da5a-5ece-9a47-7cf7054e7722",
+      "name": "Nota: verificação",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -240
+      ],
+      "parameters": {
+        "content": "## 1. Verificação do webhook (GET)\nNa hora de cadastrar o webhook, a Meta chama esta URL com `hub.verify_token` e\n`hub.challenge`. Se o token bater com `WHATSAPP_VERIFY_TOKEN`, devolvemos o\nchallenge e a Meta aceita o cadastro. Senão, 403.",
+        "width": 900,
+        "height": 420,
+        "color": 4
+      }
+    },
+    {
       "id": "7bcdf652-b84a-5a36-9a52-6037716a9a5e",
       "name": "Webhook verificação (GET)",
       "type": "n8n-nodes-base.webhook",
@@ -19,25 +35,12 @@
       "webhookId": "519e97ed-9161-5b07-a2b0-bb28e3b8f0e1"
     },
     {
-      "id": "83e5a768-ade5-5d07-b218-2ad0ec520cb7",
-      "name": "Checar verify token",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        220,
-        0
-      ],
-      "parameters": {
-        "jsCode": "// Lógica do webhook da Meta (WhatsApp Cloud API), usada nos nós Code do n8n.\n// Mantida aqui para ter teste (node --test). scripts/gerar_workflow.py\n// embute estas funções no workflow; o bloco de export abaixo é removido.\n\nconst crypto = require('crypto');\n\n// GET de verificação: a Meta manda hub.mode, hub.verify_token e hub.challenge.\nfunction verificarDesafio(query, tokenEsperado) {\n  const q = query || {};\n  const ok =\n    Boolean(tokenEsperado) &&\n    q['hub.mode'] === 'subscribe' &&\n    q['hub.verify_token'] === tokenEsperado;\n  return { ok, challenge: ok ? String(q['hub.challenge'] ?? '') : '' };\n}\n\n// POST: header X-Hub-Signature-256 = \"sha256=\" + HMAC-SHA256(corpo cru, app secret).\nfunction assinaturaValida(corpoCru, cabecalho, appSecret) {\n  if (!appSecret || typeof cabecalho !== 'string' || !cabecalho.startsWith('sha256=')) {\n    return false;\n  }\n  const recebido = Buffer.from(cabecalho.slice('sha256='.length), 'hex');\n  const esperado = crypto.createHmac('sha256', appSecret).update(corpoCru).digest();\n  return recebido.length === esperado.length && crypto.timingSafeEqual(recebido, esperado);\n}\n\nfunction textoDaMensagem(msg) {\n  switch (msg.type) {\n    case 'text':\n      return msg.text?.body ?? '';\n    case 'button':\n      return msg.button?.text ?? '';\n    case 'interactive': {\n      const i = msg.interactive ?? {};\n      return i.button_reply?.title ?? i.list_reply?.title ?? '';\n    }\n    default:\n      // áudio, imagem, figurinha etc. ficam fora do MVP: a API trata como pergunta sem FAQ\n      return `(cliente enviou ${msg.type || 'mensagem'} não suportada)`;\n  }\n}\n\n// Payload da Meta -> lista de { telefone, nome, texto, wa_message_id } para POST /mensagens.\n// Ignora eventos de status (entregue, lido) e mensagens sem texto aproveitável.\nfunction normalizar(corpo) {\n  const saida = [];\n  if (!corpo || corpo.object !== 'whatsapp_business_account') return saida;\n  for (const entry of corpo.entry ?? []) {\n    for (const change of entry.changes ?? []) {\n      if (change.field !== 'messages') continue;\n      const valor = change.value ?? {};\n      const nomes = Object.fromEntries(\n        (valor.contacts ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]),\n      );\n      for (const msg of valor.messages ?? []) {\n        const texto = textoDaMensagem(msg).trim().slice(0, 4096);\n        if (!msg.id || !msg.from || !texto) continue;\n        saida.push({\n          telefone: String(msg.from).replace(/\\D/g, ''),\n          nome: nomes[msg.from] ?? null,\n          texto,\n          wa_message_id: msg.id,\n        });\n      }\n    }\n  }\n  return saida;\n}\n\n// Corpo do POST /{phone-number-id}/messages da Cloud API.\nfunction mensagemTexto(telefone, texto) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: telefone,\n    type: 'text',\n    text: { preview_url: false, body: texto },\n  };\n}\n\nconst r = verificarDesafio($input.first().json.query, $env.WHATSAPP_VERIFY_TOKEN);\nreturn [{ json: r }];"
-      }
-    },
-    {
       "id": "25a44935-63f7-5e61-8126-90bf9c3983b0",
       "name": "Token ok?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        440,
+        240,
         0
       ],
       "parameters": {
@@ -45,17 +48,35 @@
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "strict"
+            "typeValidation": "loose"
           },
           "conditions": [
             {
-              "id": "be0c2273-c0ba-5f78-b50e-27c6d4e83e47",
-              "leftValue": "={{ $json.ok }}",
+              "id": "1d7da368-3c4e-5d1c-af05-16682ec24b52",
+              "leftValue": "={{ $json.query['hub.mode'] }}",
+              "rightValue": "subscribe",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "f9d31363-657f-5785-9714-26ea468fbc1f",
+              "leftValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
               "rightValue": "",
               "operator": {
-                "type": "boolean",
-                "operation": "true",
+                "type": "string",
+                "operation": "notEmpty",
                 "singleValue": true
+              }
+            },
+            {
+              "id": "bc6ebfe6-63c8-5332-9ea0-eeb09299b23e",
+              "leftValue": "={{ $json.query['hub.verify_token'] }}",
+              "rightValue": "={{ $env.WHATSAPP_VERIFY_TOKEN }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
               }
             }
           ],
@@ -70,12 +91,12 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        660,
+        500,
         -100
       ],
       "parameters": {
         "respondWith": "text",
-        "responseBody": "={{ $json.challenge }}",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
         "options": {
           "responseCode": 200
         }
@@ -87,7 +108,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        660,
+        500,
         100
       ],
       "parameters": {
@@ -99,13 +120,29 @@
       }
     },
     {
+      "id": "5aecf22f-e3dd-5c73-ae2f-48e3048803fd",
+      "name": "Nota: mensagens",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        260
+      ],
+      "parameters": {
+        "content": "## 2. Mensagens recebidas (POST)\n1. A Meta recebe 200 na hora (senão reenvia).\n2. **Crypto** recalcula o HMAC do corpo cru com o App Secret e o **IF** compara com\n   `X-Hub-Signature-256`. Não bateu = não veio da Meta, descarta.\n3. Eventos de status (entregue, lido) não têm `messages`: param no IF.\n4. **Split Out** separa as mensagens, **Edit Fields** monta o pedido da API e o\n   **Filter** descarta mensagem sem texto.\n5. A API decide (`acao`). O n8n só executa: responde e, se `transferir`, avisa o atendente.",
+        "width": 2260,
+        "height": 620,
+        "color": 5
+      }
+    },
+    {
       "id": "2d8da110-3fe5-5ef6-90be-65b0292196c9",
       "name": "Webhook mensagens (POST)",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
         0,
-        400
+        500
       ],
       "parameters": {
         "httpMethod": "POST",
@@ -118,16 +155,188 @@
       "webhookId": "77495e0c-e79b-5af5-86db-c25bad5c44d2"
     },
     {
-      "id": "2011696c-e236-50e1-8991-f53af3d3880f",
-      "name": "Validar assinatura e normalizar",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "id": "e5254aef-9fa7-532b-a149-ad1d243f00d9",
+      "name": "Calcular assinatura",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
       "position": [
         220,
-        400
+        500
       ],
       "parameters": {
-        "jsCode": "// Lógica do webhook da Meta (WhatsApp Cloud API), usada nos nós Code do n8n.\n// Mantida aqui para ter teste (node --test). scripts/gerar_workflow.py\n// embute estas funções no workflow; o bloco de export abaixo é removido.\n\nconst crypto = require('crypto');\n\n// GET de verificação: a Meta manda hub.mode, hub.verify_token e hub.challenge.\nfunction verificarDesafio(query, tokenEsperado) {\n  const q = query || {};\n  const ok =\n    Boolean(tokenEsperado) &&\n    q['hub.mode'] === 'subscribe' &&\n    q['hub.verify_token'] === tokenEsperado;\n  return { ok, challenge: ok ? String(q['hub.challenge'] ?? '') : '' };\n}\n\n// POST: header X-Hub-Signature-256 = \"sha256=\" + HMAC-SHA256(corpo cru, app secret).\nfunction assinaturaValida(corpoCru, cabecalho, appSecret) {\n  if (!appSecret || typeof cabecalho !== 'string' || !cabecalho.startsWith('sha256=')) {\n    return false;\n  }\n  const recebido = Buffer.from(cabecalho.slice('sha256='.length), 'hex');\n  const esperado = crypto.createHmac('sha256', appSecret).update(corpoCru).digest();\n  return recebido.length === esperado.length && crypto.timingSafeEqual(recebido, esperado);\n}\n\nfunction textoDaMensagem(msg) {\n  switch (msg.type) {\n    case 'text':\n      return msg.text?.body ?? '';\n    case 'button':\n      return msg.button?.text ?? '';\n    case 'interactive': {\n      const i = msg.interactive ?? {};\n      return i.button_reply?.title ?? i.list_reply?.title ?? '';\n    }\n    default:\n      // áudio, imagem, figurinha etc. ficam fora do MVP: a API trata como pergunta sem FAQ\n      return `(cliente enviou ${msg.type || 'mensagem'} não suportada)`;\n  }\n}\n\n// Payload da Meta -> lista de { telefone, nome, texto, wa_message_id } para POST /mensagens.\n// Ignora eventos de status (entregue, lido) e mensagens sem texto aproveitável.\nfunction normalizar(corpo) {\n  const saida = [];\n  if (!corpo || corpo.object !== 'whatsapp_business_account') return saida;\n  for (const entry of corpo.entry ?? []) {\n    for (const change of entry.changes ?? []) {\n      if (change.field !== 'messages') continue;\n      const valor = change.value ?? {};\n      const nomes = Object.fromEntries(\n        (valor.contacts ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]),\n      );\n      for (const msg of valor.messages ?? []) {\n        const texto = textoDaMensagem(msg).trim().slice(0, 4096);\n        if (!msg.id || !msg.from || !texto) continue;\n        saida.push({\n          telefone: String(msg.from).replace(/\\D/g, ''),\n          nome: nomes[msg.from] ?? null,\n          texto,\n          wa_message_id: msg.id,\n        });\n      }\n    }\n  }\n  return saida;\n}\n\n// Corpo do POST /{phone-number-id}/messages da Cloud API.\nfunction mensagemTexto(telefone, texto) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: telefone,\n    type: 'text',\n    text: { preview_url: false, body: texto },\n  };\n}\n\n// Assinatura inválida: descarta em silêncio (a Meta já recebeu 200).\nconst saida = [];\nconst itens = $input.all();\nfor (let i = 0; i < itens.length; i++) {\n  const cru = await this.helpers.getBinaryDataBuffer(i, 'data');\n  const cabecalhos = itens[i].json.headers || {};\n  if (!assinaturaValida(cru, cabecalhos['x-hub-signature-256'], $env.WHATSAPP_APP_SECRET)) {\n    continue;\n  }\n  for (const m of normalizar(JSON.parse(cru.toString('utf8')))) saida.push({ json: m });\n}\nreturn saida;"
+        "action": "hmac",
+        "type": "SHA256",
+        "binaryData": true,
+        "binaryPropertyName": "data",
+        "value": "",
+        "dataPropertyName": "assinatura_calculada",
+        "secret": "={{ $env.WHATSAPP_APP_SECRET }}",
+        "encoding": "hex"
+      }
+    },
+    {
+      "id": "6ff5e887-fdd9-52d6-82ec-5401e1fc4e49",
+      "name": "Assinatura ok?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "bd897d53-cc46-5dc8-8d22-63801285ce55",
+              "leftValue": "={{ $env.WHATSAPP_APP_SECRET }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            },
+            {
+              "id": "578f32de-b981-5f1f-85d1-d4155c635ecd",
+              "leftValue": "={{ 'sha256=' + $json.assinatura_calculada }}",
+              "rightValue": "={{ $json.headers['x-hub-signature-256'] }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "da7e15e8-fdfd-58ab-8d18-de9dff52a80d",
+      "name": "É mensagem?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b7336668-ad7b-58ed-b2dc-3e0e5ab8dbe8",
+              "leftValue": "={{ ($json.body.entry[0].changes[0].value.messages ?? []).length }}",
+              "rightValue": "0",
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "56013841-1d1f-5f0d-8b9a-3e028a720900",
+      "name": "Separar mensagens",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        880,
+        500
+      ],
+      "parameters": {
+        "fieldToSplitOut": "body.entry[0].changes[0].value.messages",
+        "include": "noOtherFields",
+        "options": {}
+      }
+    },
+    {
+      "id": "45708188-8300-5b76-9ff6-fa39b6b0bea2",
+      "name": "Montar pedido da API",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1100,
+        500
+      ],
+      "parameters": {
+        "mode": "manual",
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7c450605-2655-57b6-b1ee-930e1303fbe1",
+              "name": "telefone",
+              "type": "string",
+              "value": "={{ $json.from.replace(/\\D/g, '') }}"
+            },
+            {
+              "id": "bcb10bd6-cc16-5e92-8be4-36fa3b33aa5f",
+              "name": "nome",
+              "type": "string",
+              "value": "={{ ($('Webhook mensagens (POST)').first().json.body.entry[0].changes[0].value.contacts ?? []).find(c => c.wa_id === $json.from)?.profile?.name ?? null }}"
+            },
+            {
+              "id": "44bca83a-0d01-5d76-81c8-baf4b1a8deb7",
+              "name": "texto",
+              "type": "string",
+              "value": "={{ ($json.type === 'text' ? $json.text.body : $json.type === 'interactive' ? ($json.interactive.button_reply?.title ?? $json.interactive.list_reply?.title ?? '') : $json.type === 'button' ? $json.button.text : '(cliente enviou ' + $json.type + ' não suportada)').trim() }}"
+            },
+            {
+              "id": "fb3dbed4-8e54-5fc7-be3f-265188a9579a",
+              "name": "wa_message_id",
+              "type": "string",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "includeOtherFields": false,
+        "options": {}
+      }
+    },
+    {
+      "id": "925f12b2-6100-5667-a933-1c163828b672",
+      "name": "Tem texto?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        500
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "8ec73bf1-d8c6-53f7-942d-227bb4423b9b",
+              "leftValue": "={{ $json.texto }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     },
     {
@@ -136,26 +345,44 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        440,
-        400
+        1540,
+        500
       ],
       "parameters": {
         "method": "POST",
         "url": "={{ $env.API_URL }}/mensagens",
-        "sendHeaders": true,
-        "headerParameters": {
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "keypair",
+        "bodyParameters": {
           "parameters": [
             {
-              "name": "X-API-Key",
-              "value": "={{ $env.API_TOKEN }}"
+              "name": "telefone",
+              "value": "={{ $json.telefone }}"
+            },
+            {
+              "name": "nome",
+              "value": "={{ $json.nome }}"
+            },
+            {
+              "name": "texto",
+              "value": "={{ $json.texto }}"
+            },
+            {
+              "name": "wa_message_id",
+              "value": "={{ $json.wa_message_id }}"
             }
           ]
         },
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
         "options": {
           "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "API Atendente"
         }
       }
     },
@@ -165,44 +392,39 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        660,
-        300
+        1760,
+        420
       ],
       "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "strict"
+            "typeValidation": "loose"
           },
           "conditions": [
             {
-              "id": "e7770324-2c84-5d8c-a5fe-bfe7b900f3a6",
-              "leftValue": "={{ ['responder', 'transferir'].includes($json.acao) }}",
-              "rightValue": "",
+              "id": "30fcdc82-30ca-52b2-887a-377b4ed8c4eb",
+              "leftValue": "={{ $json.acao }}",
+              "rightValue": "responder",
               "operator": {
-                "type": "boolean",
-                "operation": "true",
-                "singleValue": true
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "b2cd5f4c-3a18-5d6a-af6d-b197eb958edf",
+              "leftValue": "={{ $json.acao }}",
+              "rightValue": "transferir",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
               }
             }
           ],
-          "combinator": "and"
+          "combinator": "or"
         },
         "options": {}
-      }
-    },
-    {
-      "id": "fb17951a-a9f0-55a1-a27d-12978e7046c5",
-      "name": "Montar resposta",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        880,
-        300
-      ],
-      "parameters": {
-        "jsCode": "// Lógica do webhook da Meta (WhatsApp Cloud API), usada nos nós Code do n8n.\n// Mantida aqui para ter teste (node --test). scripts/gerar_workflow.py\n// embute estas funções no workflow; o bloco de export abaixo é removido.\n\nconst crypto = require('crypto');\n\n// GET de verificação: a Meta manda hub.mode, hub.verify_token e hub.challenge.\nfunction verificarDesafio(query, tokenEsperado) {\n  const q = query || {};\n  const ok =\n    Boolean(tokenEsperado) &&\n    q['hub.mode'] === 'subscribe' &&\n    q['hub.verify_token'] === tokenEsperado;\n  return { ok, challenge: ok ? String(q['hub.challenge'] ?? '') : '' };\n}\n\n// POST: header X-Hub-Signature-256 = \"sha256=\" + HMAC-SHA256(corpo cru, app secret).\nfunction assinaturaValida(corpoCru, cabecalho, appSecret) {\n  if (!appSecret || typeof cabecalho !== 'string' || !cabecalho.startsWith('sha256=')) {\n    return false;\n  }\n  const recebido = Buffer.from(cabecalho.slice('sha256='.length), 'hex');\n  const esperado = crypto.createHmac('sha256', appSecret).update(corpoCru).digest();\n  return recebido.length === esperado.length && crypto.timingSafeEqual(recebido, esperado);\n}\n\nfunction textoDaMensagem(msg) {\n  switch (msg.type) {\n    case 'text':\n      return msg.text?.body ?? '';\n    case 'button':\n      return msg.button?.text ?? '';\n    case 'interactive': {\n      const i = msg.interactive ?? {};\n      return i.button_reply?.title ?? i.list_reply?.title ?? '';\n    }\n    default:\n      // áudio, imagem, figurinha etc. ficam fora do MVP: a API trata como pergunta sem FAQ\n      return `(cliente enviou ${msg.type || 'mensagem'} não suportada)`;\n  }\n}\n\n// Payload da Meta -> lista de { telefone, nome, texto, wa_message_id } para POST /mensagens.\n// Ignora eventos de status (entregue, lido) e mensagens sem texto aproveitável.\nfunction normalizar(corpo) {\n  const saida = [];\n  if (!corpo || corpo.object !== 'whatsapp_business_account') return saida;\n  for (const entry of corpo.entry ?? []) {\n    for (const change of entry.changes ?? []) {\n      if (change.field !== 'messages') continue;\n      const valor = change.value ?? {};\n      const nomes = Object.fromEntries(\n        (valor.contacts ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]),\n      );\n      for (const msg of valor.messages ?? []) {\n        const texto = textoDaMensagem(msg).trim().slice(0, 4096);\n        if (!msg.id || !msg.from || !texto) continue;\n        saida.push({\n          telefone: String(msg.from).replace(/\\D/g, ''),\n          nome: nomes[msg.from] ?? null,\n          texto,\n          wa_message_id: msg.id,\n        });\n      }\n    }\n  }\n  return saida;\n}\n\n// Corpo do POST /{phone-number-id}/messages da Cloud API.\nfunction mensagemTexto(telefone, texto) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: telefone,\n    type: 'text',\n    text: { preview_url: false, body: texto },\n  };\n}\n\nreturn $input.all().map((i) => ({ json: mensagemTexto(i.json.telefone, i.json.texto) }));"
       }
     },
     {
@@ -211,53 +433,61 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1100,
-        300
+        1980,
+        420
       ],
       "parameters": {
         "method": "POST",
         "url": "=https://graph.facebook.com/{{ $env.WHATSAPP_API_VERSION }}/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
-            }
-          ]
-        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"recipient_type\": \"individual\",\n  \"to\": \"{{ $json.telefone }}\",\n  \"type\": \"text\",\n  \"text\": { \"preview_url\": false, \"body\": {{ JSON.stringify($json.texto) }} }\n}",
         "options": {
           "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "WhatsApp Cloud API"
         }
       }
     },
     {
-      "id": "0d575a0e-308c-54d7-b11b-34b001e210b1",
-      "name": "Transferiu?",
+      "id": "1f46a9c7-5d07-5685-8708-259c67821230",
+      "name": "Avisar atendente?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        660,
-        520
+        1760,
+        640
       ],
       "parameters": {
         "conditions": {
           "options": {
             "caseSensitive": true,
             "leftValue": "",
-            "typeValidation": "strict"
+            "typeValidation": "loose"
           },
           "conditions": [
             {
-              "id": "49cb6788-64c9-5f35-8226-87a59bf0e5ee",
-              "leftValue": "={{ $json.acao === 'transferir' }}",
+              "id": "d2e8ac0d-8801-56f7-82b9-6f1bc029dda0",
+              "leftValue": "={{ $json.acao }}",
+              "rightValue": "transferir",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "2f74abd5-15cb-5374-a38a-1999535be957",
+              "leftValue": "={{ $env.ATENDENTE_TELEFONE }}",
               "rightValue": "",
               "operator": {
-                "type": "boolean",
-                "operation": "true",
+                "type": "string",
+                "operation": "notEmpty",
                 "singleValue": true
               }
             }
@@ -268,61 +498,36 @@
       }
     },
     {
-      "id": "6f0bbc5d-7c02-5dec-83f9-8eade55b8bd0",
-      "name": "Montar aviso ao atendente",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        880,
-        520
-      ],
-      "parameters": {
-        "jsCode": "// Lógica do webhook da Meta (WhatsApp Cloud API), usada nos nós Code do n8n.\n// Mantida aqui para ter teste (node --test). scripts/gerar_workflow.py\n// embute estas funções no workflow; o bloco de export abaixo é removido.\n\nconst crypto = require('crypto');\n\n// GET de verificação: a Meta manda hub.mode, hub.verify_token e hub.challenge.\nfunction verificarDesafio(query, tokenEsperado) {\n  const q = query || {};\n  const ok =\n    Boolean(tokenEsperado) &&\n    q['hub.mode'] === 'subscribe' &&\n    q['hub.verify_token'] === tokenEsperado;\n  return { ok, challenge: ok ? String(q['hub.challenge'] ?? '') : '' };\n}\n\n// POST: header X-Hub-Signature-256 = \"sha256=\" + HMAC-SHA256(corpo cru, app secret).\nfunction assinaturaValida(corpoCru, cabecalho, appSecret) {\n  if (!appSecret || typeof cabecalho !== 'string' || !cabecalho.startsWith('sha256=')) {\n    return false;\n  }\n  const recebido = Buffer.from(cabecalho.slice('sha256='.length), 'hex');\n  const esperado = crypto.createHmac('sha256', appSecret).update(corpoCru).digest();\n  return recebido.length === esperado.length && crypto.timingSafeEqual(recebido, esperado);\n}\n\nfunction textoDaMensagem(msg) {\n  switch (msg.type) {\n    case 'text':\n      return msg.text?.body ?? '';\n    case 'button':\n      return msg.button?.text ?? '';\n    case 'interactive': {\n      const i = msg.interactive ?? {};\n      return i.button_reply?.title ?? i.list_reply?.title ?? '';\n    }\n    default:\n      // áudio, imagem, figurinha etc. ficam fora do MVP: a API trata como pergunta sem FAQ\n      return `(cliente enviou ${msg.type || 'mensagem'} não suportada)`;\n  }\n}\n\n// Payload da Meta -> lista de { telefone, nome, texto, wa_message_id } para POST /mensagens.\n// Ignora eventos de status (entregue, lido) e mensagens sem texto aproveitável.\nfunction normalizar(corpo) {\n  const saida = [];\n  if (!corpo || corpo.object !== 'whatsapp_business_account') return saida;\n  for (const entry of corpo.entry ?? []) {\n    for (const change of entry.changes ?? []) {\n      if (change.field !== 'messages') continue;\n      const valor = change.value ?? {};\n      const nomes = Object.fromEntries(\n        (valor.contacts ?? []).map((c) => [c.wa_id, c.profile?.name ?? null]),\n      );\n      for (const msg of valor.messages ?? []) {\n        const texto = textoDaMensagem(msg).trim().slice(0, 4096);\n        if (!msg.id || !msg.from || !texto) continue;\n        saida.push({\n          telefone: String(msg.from).replace(/\\D/g, ''),\n          nome: nomes[msg.from] ?? null,\n          texto,\n          wa_message_id: msg.id,\n        });\n      }\n    }\n  }\n  return saida;\n}\n\n// Corpo do POST /{phone-number-id}/messages da Cloud API.\nfunction mensagemTexto(telefone, texto) {\n  return {\n    messaging_product: 'whatsapp',\n    recipient_type: 'individual',\n    to: telefone,\n    type: 'text',\n    text: { preview_url: false, body: texto },\n  };\n}\n\n// Sem ATENDENTE_TELEFONE, não avisa. Pela regra da Meta, o atendente precisa\n// ter falado com o número nas últimas 24h (fora disso, só template aprovado).\nconst destino = ($env.ATENDENTE_TELEFONE || '').replace(/\\D/g, '');\nif (!destino) return [];\nreturn $input.all().map((i) => ({\n  json: mensagemTexto(\n    destino,\n    `Cliente ${i.json.telefone} pediu atendimento humano.\\n` +\n      `${$env.PAINEL_URL || ''}/painel/conversas/${i.json.conversa_id}`,\n  ),\n}));"
-      }
-    },
-    {
       "id": "542b8df1-0a4d-5ef3-ac78-662bd065b473",
       "name": "Enviar aviso",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1100,
-        520
+        1980,
+        640
       ],
       "parameters": {
         "method": "POST",
         "url": "=https://graph.facebook.com/{{ $env.WHATSAPP_API_VERSION }}/{{ $env.WHATSAPP_PHONE_NUMBER_ID }}/messages",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.WHATSAPP_TOKEN }}"
-            }
-          ]
-        },
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
+        "jsonBody": "={\n  \"messaging_product\": \"whatsapp\",\n  \"recipient_type\": \"individual\",\n  \"to\": \"{{ $env.ATENDENTE_TELEFONE.replace(/\\D/g, '') }}\",\n  \"type\": \"text\",\n  \"text\": {\n    \"preview_url\": false,\n    \"body\": {{ JSON.stringify('Cliente ' + $json.telefone + ' pediu atendimento humano.\\n' + ($env.PAINEL_URL || '') + '/painel/conversas/' + $json.conversa_id) }}\n  }\n}",
         "options": {
           "timeout": 30000
+        }
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "",
+          "name": "WhatsApp Cloud API"
         }
       }
     }
   ],
   "connections": {
     "Webhook verificação (GET)": {
-      "main": [
-        [
-          {
-            "node": "Checar verify token",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Checar verify token": {
       "main": [
         [
           {
@@ -355,14 +560,71 @@
       "main": [
         [
           {
-            "node": "Validar assinatura e normalizar",
+            "node": "Calcular assinatura",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validar assinatura e normalizar": {
+    "Calcular assinatura": {
+      "main": [
+        [
+          {
+            "node": "Assinatura ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assinatura ok?": {
+      "main": [
+        [
+          {
+            "node": "É mensagem?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "É mensagem?": {
+      "main": [
+        [
+          {
+            "node": "Separar mensagens",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Separar mensagens": {
+      "main": [
+        [
+          {
+            "node": "Montar pedido da API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar pedido da API": {
+      "main": [
+        [
+          {
+            "node": "Tem texto?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tem texto?": {
       "main": [
         [
           {
@@ -382,7 +644,7 @@
             "index": 0
           },
           {
-            "node": "Transferiu?",
+            "node": "Avisar atendente?",
             "type": "main",
             "index": 0
           }
@@ -393,38 +655,15 @@
       "main": [
         [
           {
-            "node": "Montar resposta",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        []
-      ]
-    },
-    "Montar resposta": {
-      "main": [
-        [
-          {
             "node": "Enviar resposta",
             "type": "main",
             "index": 0
           }
-        ]
-      ]
-    },
-    "Transferiu?": {
-      "main": [
-        [
-          {
-            "node": "Montar aviso ao atendente",
-            "type": "main",
-            "index": 0
-          }
         ],
         []
       ]
     },
-    "Montar aviso ao atendente": {
+    "Avisar atendente?": {
       "main": [
         [
           {
@@ -432,7 +671,8 @@
             "type": "main",
             "index": 0
           }
-        ]
+        ],
+        []
       ]
     }
   },
