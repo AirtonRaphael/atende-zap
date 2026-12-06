@@ -125,9 +125,20 @@ def test_transferir_grava_transferida_em():
     assert conversa.transferida_em is not None
 
 
-@pytest.mark.parametrize("query", ["", "?ativa=", "?ativa=1", "?ativa=abc"])
-def test_barra_aceita_ativa_vazia_valida_ou_ausente(client, query):
+@pytest.mark.parametrize(
+    "query", ["", "?ativa=", "?ativa=abc", "?ativa=%C2%B2", "?ativa=" + "1" * 5000,
+              "?ativa=%D9%A1%D9%A2"]
+)
+def test_barra_ignora_ativa_invalida(client, query):
     _conversa(client)
     r = client.get(f"/painel/barra{query}", auth=AUTH)
     assert r.status_code == 200
     assert "/painel/conversas/" in r.text
+    assert 'aria-current="page"' not in r.text
+
+
+def test_barra_marca_conversa_ativa(client):
+    conv = _conversa(client)
+    r = client.get("/painel/barra", params={"ativa": conv}, auth=AUTH)
+    assert r.status_code == 200
+    assert 'aria-current="page" class="ativa"' in r.text

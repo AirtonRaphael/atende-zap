@@ -1,6 +1,7 @@
 """Painel web do atendente: lista de conversas, histórico e devolver para o bot.
 
 As telas de Configurações ficam em `painel_config`; o layout (barra lateral) é comum."""
+import re
 import secrets
 from pathlib import Path
 from typing import Annotated
@@ -239,7 +240,7 @@ def novas_mensagens(
 @router.get("/barra", response_class=HTMLResponse)
 def barra(request: Request, session: SessionDep, ativa: str = "") -> HTMLResponse:
     """Lista lateral de conversas (atualizada por polling)."""
-    ativa_id = int(ativa) if ativa.isdigit() else None
+    ativa_id = int(ativa) if re.fullmatch(r"[0-9]{1,18}", ativa) else None
     return templates.TemplateResponse(
         request, "_barra_conversas.html", {"barra": barra_lateral(session), "ativa_id": ativa_id}
     )
