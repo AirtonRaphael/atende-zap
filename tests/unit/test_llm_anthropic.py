@@ -86,10 +86,11 @@ def test_converte_historico_e_ferramentas():
 
 def test_assistant_com_texto_e_chamadas_sem_blocos_brutos():
     _, msgs = _converter([
+        {"role": "user", "content": "oi"},
         {"role": "assistant", "content": "um momento", "tool_calls": [
             {"id": "a", "function": {"name": "f", "arguments": ""}}]},
     ])
-    assert msgs == [{"role": "assistant", "content": [
+    assert msgs[1:] == [{"role": "assistant", "content": [
         {"type": "text", "text": "um momento"},
         {"type": "tool_use", "id": "a", "name": "f", "input": {}},
     ]}]
@@ -103,6 +104,33 @@ def test_pula_mensagens_vazias():
         {"role": "user", "content": "oi"},
     ])
     assert msgs == [{"role": "user", "content": "oi"}]
+
+
+def test_historico_comecando_pelo_assistant_e_descartado_ate_o_cliente():
+    system, msgs = _converter([
+        {"role": "system", "content": "regras"},
+        {"role": "assistant", "content": "resposta antiga do bot"},
+        {"role": "tool", "tool_call_id": "x", "content": "órfão"},
+        {"role": "assistant", "content": "outra"},
+        {"role": "user", "content": "oi"},
+        {"role": "assistant", "content": "olá"},
+        {"role": "user", "content": "tudo bem?"},
+    ])
+    assert len(system) == 1
+    assert msgs == [
+        {"role": "user", "content": "oi"},
+        {"role": "assistant", "content": "olá"},
+        {"role": "user", "content": "tudo bem?"},
+    ]
+
+
+def test_so_texto_manda_tool_choice_none_com_ferramentas():
+    llm, c = _llm(_msg(TEXTO))
+    llm.conversar([{"role": "user", "content": "oi"}], FERR, so_texto=True)
+    assert c.messages.kwargs["tool_choice"] == {"type": "none"}
+    assert c.messages.kwargs["tools"][0]["name"] == "f"
+    llm.conversar([{"role": "user", "content": "oi"}], FERR)
+    assert "tool_choice" not in c.messages.kwargs
 
 
 def test_consumo_soma_escrita_de_cache_na_entrada():
@@ -136,8 +164,8 @@ def test_reenvia_blocos_brutos_na_rodada_seguinte():
 
 
 def test_assistant_so_texto():
-    _, msgs = _converter([{"role": "assistant", "content": "oi"}])
-    assert msgs == [{"role": "assistant", "content": "oi"}]
+    _, msgs = _converter([{"role": "user", "content": "?"}, {"role": "assistant", "content": "oi"}])
+    assert msgs[1:] == [{"role": "assistant", "content": "oi"}]
 
 
 def test_consumo_com_cache():

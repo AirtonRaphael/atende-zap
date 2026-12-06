@@ -11,8 +11,10 @@ class Settings(BaseSettings):
 
     # A IA é do assinante (provedor, modelo e chave em Painel > Configurações); aqui só limites.
     llm_temperature: float = 0.2
-    llm_max_tokens: int = 300
-    llm_timeout: float = 30.0
+    # teto de saída generoso: em modelos de raciocínio ele inclui o "pensamento"
+    llm_max_tokens: int = 2000
+    # por chamada; o agente ainda tem prazo total (agente.PRAZO_TOTAL_SEG) e o n8n espera 60 s
+    llm_timeout: float = 20.0
 
     # Agenda: google | outlook | fake
     calendar_provider: str = "fake"

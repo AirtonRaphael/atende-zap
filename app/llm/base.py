@@ -9,6 +9,13 @@ class LLMError(Exception):
     """Falha ao obter resposta do provedor (rede, timeout, HTTP, formato)."""
 
 
+class IaNaoConfiguradaError(LLMError):
+    """O assinante ainda não cadastrou provedor, modelo e chave de IA."""
+
+    def __init__(self, mensagem: str = "IA não configurada") -> None:
+        super().__init__(mensagem)
+
+
 @dataclass(frozen=True)
 class ChamadaFerramenta:
     id: str
@@ -45,6 +52,13 @@ class LLM(Protocol):
         """Recebe mensagens no formato chat (system/user/assistant) e devolve o texto."""
         ...
 
-    def conversar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]]) -> RespostaLLM:
-        """Como `responder`, mas o modelo pode pedir chamadas de ferramentas."""
+    def conversar(
+        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+    ) -> RespostaLLM:
+        """Como `responder`, mas o modelo pode pedir chamadas de ferramentas.
+
+        `so_texto=True` obriga resposta em texto (tool_choice "none"). As definições das
+        ferramentas continuam indo: o histórico pode ter chamadas e a Anthropic recusa
+        tool_use/tool_result sem `tools`.
+        """
         ...

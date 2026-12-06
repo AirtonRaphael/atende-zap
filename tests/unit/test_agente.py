@@ -6,7 +6,14 @@ from sqlalchemy import select
 
 from app.core.config import settings
 from app.integrations.calendario import FakeCalendar
-from app.llm import ChamadaFerramenta, Consumo, FakeLLM, LLMError, RespostaLLM
+from app.llm import (
+    ChamadaFerramenta,
+    Consumo,
+    FakeLLM,
+    IaNaoConfiguradaError,
+    LLMError,
+    RespostaLLM,
+)
 from app.models import Cliente, Conversa, Faq, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Direcao, Origem
@@ -211,9 +218,16 @@ def test_resposta_vazia_conta_como_falha(session, conversa):
 
 def test_sem_ia_configurada_transfere(session, conversa):
     _msg(session, conversa, "oi")
-    r = _responder(session, FakeLLM([LLMError("IA não configurada")]), conversa)
+    r = _responder(session, FakeLLM([IaNaoConfiguradaError()]), conversa)
     assert (r.transferir, r.falhou) == (True, False)
     assert r.consumo == Consumo()
+
+
+def test_ia_nao_configurada_detectada_pelo_tipo_e_nao_pelo_texto(session, conversa):
+    _msg(session, conversa, "oi")
+    r = _responder(session, FakeLLM([LLMError("IA não configurada")]), conversa)
+    assert (r.texto, r.falhou, r.transferir) == (RESPOSTA_ERRO_LLM, True, False)
+    assert issubclass(IaNaoConfiguradaError, LLMError)
 
 
 def test_limite_de_respostas_por_hora_transfere(session, conversa):
@@ -252,3 +266,132 @@ def test_negocio_vem_da_configuracao(session, conversa):
     llm = FakeLLM()
     _responder(session, llm, conversa)
     assert "atendente virtual de Barbearia Y" in llm.chamadas[0][0]["content"]
+
+
+# --- histórico começa pelo cliente ---------------------------------------
+
+
+def test_historico_cortado_comeca_pelo_cliente(session, conversa):
+    for i in range(15):
+        origem = Origem.cliente if i % 2 == 0 else Origem.bot
+        _msg(session, conversa, f"m{i}", origem)
+    msgs = montar_mensagens(session, conversa, "X", AGORA)
+    conversa_msgs = msgs[2:]
+    assert conversa_msgs[0]["role"] == "user"
+    assert [m["content"] for m in conversa_msgs] == [f"m{i}" for i in range(6, 15)]
+
+
+def test_historico_so_com_resposta_humana_antes_do_cliente(session, conversa):
+    _msg(session, conversa, "fala do atendente", Origem.humano)
+    _msg(session, conversa, "oi")
+    msgs = montar_mensagens(session, conversa, "X", AGORA)
+    assert msgs[2:] == [{"role": "user", "content": "oi"}]
+
+
+# --- fuso no prompt -------------------------------------------------------
+
+
+def test_rotulo_do_fuso_vem_da_configuracao(session, conversa, monkeypatch):
+    _msg(session, conversa, "oi")
+    monkeypatch.setattr(settings, "agenda_fuso", "America/Manaus")
+    msgs = montar_mensagens(session, conversa, "X", AGORA)
+    assert msgs[1]["content"] == "Agora é quarta-feira, 09/12/2026, 11:00 (America/Manaus)."
+
+
+# --- prazo total ----------------------------------------------------------
+
+
+class _Relogio:
+    def __init__(self, passos):
+        self.passos = list(passos)
+        self.ultimo = 0.0
+
+    def __call__(self):
+        if self.passos:
+            self.ultimo = self.passos.pop(0)
+        return self.ultimo
+
+
+def test_prazo_total_interrompe_o_laco(session, conversa):
+    _msg(session, conversa, "tem horário amanhã?")
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {"data": "2026-12-10"})
+    llm = FakeLLM([_resp(chamadas=[chamada], consumo=Consumo(10, 1, 0)) for _ in range(4)])
+    # início em 0; antes da 1ª rodada 1 s; antes da 2ª já passou do prazo
+    relogio = _Relogio([0.0, 1.0, agente.PRAZO_TOTAL_SEG + 1])
+    r = responder(
+        session, llm, FakeCalendar(), conversa, TEL, "Ana", agora=AGORA, relogio=relogio
+    )
+    assert len(llm.chamadas) == 1
+    assert (r.texto, r.falhou, r.transferir) == (RESPOSTA_ERRO_LLM, True, False)
+    assert r.consumo == Consumo(10, 1, 0)
+    assert agente.PRAZO_TOTAL_SEG == 45
+
+
+def test_timeout_padrao_cabe_no_n8n():
+    from app.core.config import Settings
+
+    llm_timeout = Settings.model_fields["llm_timeout"].default
+    assert llm_timeout == 20.0
+
+
+# --- agendamento feito nunca vira "deu erro" ------------------------------
+
+
+AGENDAR = ChamadaFerramenta("ag", "agendar", {"data_hora": "2026-12-10T19:00", "nome": "Ana"})
+CONFIRMACAO = "Pronto! Seu horário ficou marcado para 10/12 às 19:00."
+
+
+def test_ultima_rodada_nao_oferece_ferramentas(session, conversa):
+    _msg(session, conversa, "oi")
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {"data": "2026-12-10"})
+    respostas = [_resp(chamadas=[chamada]) for _ in range(agente.MAX_RODADAS - 1)]
+    llm = FakeLLM([*respostas, _resp("Temos 18h.")])
+    r = _responder(session, llm, conversa)
+    assert r.texto == "Temos 18h."
+    # na última rodada o modelo é obrigado a responder em texto (tool_choice "none");
+    # as definições continuam indo porque o histórico tem chamadas de ferramenta
+    assert llm.so_texto_vistos == [False] * (agente.MAX_RODADAS - 1) + [True]
+
+
+def test_ultima_rodada_ignora_chamadas_do_modelo(session, conversa, fake_cal):
+    _msg(session, conversa, "oi")
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {"data": "2026-12-10"})
+    respostas = [_resp(chamadas=[chamada]) for _ in range(agente.MAX_RODADAS - 1)]
+    llm = FakeLLM([*respostas, _resp("Temos 18h.", chamadas=[AGENDAR])])
+    r = _responder(session, llm, conversa, fake_cal)
+    assert r.texto == "Temos 18h."
+    assert fake_cal.eventos == []
+
+
+def test_erro_do_llm_depois_de_agendar_confirma_o_horario(session, conversa, fake_cal):
+    _msg(session, conversa, "pode marcar amanhã 19h")
+    llm = FakeLLM([_resp(chamadas=[AGENDAR]), LLMError("timeout")])
+    r = _responder(session, llm, conversa, fake_cal)
+    assert len(fake_cal.eventos) == 1
+    assert (r.texto, r.falhou, r.transferir) == (CONFIRMACAO, False, False)
+
+
+def test_prazo_estourado_depois_de_agendar_confirma_o_horario(session, conversa, fake_cal):
+    _msg(session, conversa, "pode marcar amanhã 19h")
+    llm = FakeLLM([_resp(chamadas=[AGENDAR]), _resp("não deveria chegar aqui")])
+    relogio = _Relogio([0.0, 1.0, agente.PRAZO_TOTAL_SEG + 1])
+    r = responder(
+        session, llm, fake_cal, conversa, TEL, "Ana", agora=AGORA, relogio=relogio
+    )
+    assert len(llm.chamadas) == 1
+    assert (r.texto, r.falhou, r.transferir) == (CONFIRMACAO, False, False)
+
+
+def test_resposta_vazia_depois_de_agendar_confirma_o_horario(session, conversa, fake_cal):
+    _msg(session, conversa, "pode marcar amanhã 19h")
+    llm = FakeLLM([_resp(chamadas=[AGENDAR]), _resp("  ")])
+    r = _responder(session, llm, conversa, fake_cal)
+    assert (r.texto, r.falhou) == (CONFIRMACAO, False)
+
+
+def test_agendar_falhou_nao_confirma(session, conversa, fake_cal):
+    _msg(session, conversa, "pode marcar domingo")
+    ruim = ChamadaFerramenta("ag", "agendar", {"data_hora": "2026-12-13T19:00"})
+    llm = FakeLLM([_resp(chamadas=[ruim]), LLMError("timeout")])
+    r = _responder(session, llm, conversa, fake_cal)
+    assert (r.texto, r.falhou) == (RESPOSTA_ERRO_LLM, True)

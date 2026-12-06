@@ -86,6 +86,10 @@ def _converter(mensagens: Mensagens) -> tuple[list[dict[str, Any]], list[dict[st
             elif blocos:
                 saida.append({"role": "assistant", "content": blocos})
     descarregar()
+    # a Anthropic exige que a conversa comece pelo cliente: descarta o que vier antes
+    # (resposta antiga cortada pela janela do histórico, tool_result órfão)
+    while saida and not (saida[0]["role"] == "user" and isinstance(saida[0]["content"], str)):
+        saida.pop(0)
     return system, saida
 
 
@@ -121,7 +125,12 @@ class AnthropicLLM:
             api_key=api_key, timeout=settings.llm_timeout, max_retries=1
         )
 
-    def _chamar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]] | None):
+    def _chamar(
+        self,
+        mensagens: Mensagens,
+        ferramentas: list[dict[str, Any]] | None,
+        so_texto: bool = False,
+    ):
         system, msgs = _converter(mensagens)
         kwargs: dict[str, Any] = {
             "model": self.modelo,
@@ -133,6 +142,8 @@ class AnthropicLLM:
             kwargs["system"] = system
         if ferramentas:
             kwargs["tools"] = _ferramentas(ferramentas)
+            if so_texto:
+                kwargs["tool_choice"] = {"type": "none"}
         try:
             if _suporta_fallback(self.modelo):
                 return self._client.beta.messages.create(
@@ -146,8 +157,10 @@ class AnthropicLLM:
         except anthropic.APIError as e:
             raise LLMError(f"anthropic: {type(e).__name__}") from e
 
-    def conversar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]]) -> RespostaLLM:
-        resp = self._chamar(mensagens, ferramentas)
+    def conversar(
+        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+    ) -> RespostaLLM:
+        resp = self._chamar(mensagens, ferramentas, so_texto)
         if resp.stop_reason == "refusal":
             raise LLMError("anthropic: recusa")
         blocos = [b.model_dump(mode="json", exclude_none=True) for b in resp.content]

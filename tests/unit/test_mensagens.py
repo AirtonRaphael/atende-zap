@@ -2,8 +2,15 @@ import pytest
 from sqlalchemy import func, select
 
 from app.integrations.calendario import FakeCalendar
-from app.llm import Consumo, FakeLLM, LLMError, RespostaLLM
-from app.models import Conversa, Mensagem
+from app.llm import (
+    ChamadaFerramenta,
+    Consumo,
+    FakeLLM,
+    IaNaoConfiguradaError,
+    LLMError,
+    RespostaLLM,
+)
+from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Origem
 from app.schemas.mensagem import MensagemEntrada
@@ -99,7 +106,7 @@ def test_transferencia_por_palavra_nao_chama_llm_nem_grava_consumo(client, sessi
 
 
 def test_sem_ia_configurada_transfere_com_consumo_zero(client, session, fake_llm):
-    fake_llm._fila.append(LLMError("IA não configurada"))
+    fake_llm._fila.append(IaNaoConfiguradaError())
     r = client.post("/mensagens", json=_payload())
     assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
     conv = session.get(Conversa, r.json()["conversa_id"])
@@ -159,3 +166,26 @@ def test_nome_preenchido_depois(session, com_faq):
     conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w2", nome="Ana")))
     cliente = conversa.obter_cliente(session, TEL, None)
     assert cliente.nome == "Ana"
+
+
+def test_erro_de_banco_na_ferramenta_nao_perde_mensagens(client, session, com_faq, fake_llm,
+                                                         monkeypatch):
+    def quebra(s, *a, **k):
+        s.add(Cliente(telefone=TEL))  # viola o unique: a sessão fica pendente de rollback
+        s.flush()
+
+    monkeypatch.setattr("app.services.ferramentas.horarios_livres", quebra)
+    chamada = ChamadaFerramenta("c1", "consultar_horarios", {"data": "2026-12-10"})
+    fake_llm._fila.extend([
+        RespostaLLM(None, [chamada], {"role": "assistant", "content": None}),
+        "Não consegui ver a agenda agora.",
+    ])
+    r = client.post("/mensagens", json=_payload(nome="Ana"))
+    assert r.status_code == 200
+    corpo = r.json()
+    assert (corpo["acao"], corpo["texto"]) == ("responder", "Não consegui ver a agenda agora.")
+    assert '"erro"' in fake_llm.chamadas[1][-1]["content"]
+    session.expire_all()
+    textos = list(session.scalars(select(Mensagem.texto).order_by(Mensagem.id)))
+    assert textos == ["que horas abre?", "Não consegui ver a agenda agora."]
+    assert session.scalars(select(Cliente)).one().nome == "Ana"

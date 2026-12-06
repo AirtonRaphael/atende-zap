@@ -18,6 +18,7 @@ TEL = "5511999990000"
 
 @pytest.fixture(autouse=True)
 def horario(monkeypatch):
+    monkeypatch.setattr(settings, "agenda_fuso", "America/Sao_Paulo")
     monkeypatch.setattr(settings, "agenda_abre", "18:00")
     monkeypatch.setattr(settings, "agenda_fecha", "21:00")
     monkeypatch.setattr(settings, "agenda_dias", "0,1,2,3,4,5")
@@ -46,9 +47,18 @@ def test_consultar_horarios(session, fake_cal):
 
 
 def test_agendar_cria_evento_e_confirma(session, fake_cal):
-    r = _run(_ctx(session, fake_cal), "agendar", {"data_hora": "2026-12-10T19:00", "nome": "Ana"})
+    ctx = _ctx(session, fake_cal)
+    r = _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00", "nome": "Ana"})
     assert r == {"ok": True, "inicio": "10/12/2026 às 19:00"}
     assert len(fake_cal.eventos) == 1
+    assert ctx.agendado == datetime(2026, 12, 10, 19, 0, tzinfo=FUSO)
+
+
+def test_agendar_fora_do_horario_devolve_erro(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    r = _run(ctx, "agendar", {"data_hora": "2026-12-13T19:00"})  # domingo
+    assert r == {"erro": "Fora do horário de atendimento"}
+    assert ctx.agendado is None and fake_cal.eventos == []
 
 
 def test_agendar_usa_telefone_da_conversa(session, fake_cal):
@@ -95,20 +105,22 @@ def test_transferir_marca_contexto(session, fake_cal):
     assert ctx.transferir is True
 
 
-def test_erro_inesperado_nao_desfaz_trabalho_do_chamador(session, fake_cal, monkeypatch):
+def test_erro_inesperado_desfaz_so_o_que_nao_foi_gravado(session, fake_cal, monkeypatch):
     cliente = Cliente(telefone=TEL, nome="Ana")
     session.add(cliente)
-    session.flush()  # como conversa.processar: flush sem commit
+    session.commit()  # como conversa.processar: a mensagem do cliente já foi gravada
 
-    def quebra(*a, **k):
-        raise RuntimeError("segredo do cliente")
+    def quebra(s, *a, **k):
+        s.add(Cliente(telefone=TEL))  # erro de banco: sessão pendente de rollback
+        s.flush()
 
     monkeypatch.setattr("app.services.ferramentas.horarios_livres", quebra)
     r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"})
     assert r == {"erro": "Não foi possível concluir a ação"}
-    assert cliente in session and cliente.id is not None
+    # a sessão continua utilizável e o que foi gravado antes sobrevive
+    session.add(Cliente(telefone="5511888880000"))
     session.commit()
-    assert session.scalars(select(Cliente).where(Cliente.telefone == TEL)).one()
+    assert session.scalars(select(Cliente).where(Cliente.telefone == TEL)).one().nome == "Ana"
 
 
 def test_agendar_persiste_no_caminho_feliz(session, fake_cal):

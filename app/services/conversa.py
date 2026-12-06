@@ -78,9 +78,10 @@ def processar(
     except IntegrityError:
         session.rollback()
         return MensagemSaida(acao=Acao.ignorar, telefone=entrada.telefone)
+    # confirma antes do agente: erro numa ferramenta desfaz só o trabalho dela
+    session.commit()
 
     if conversa.status == StatusConversa.humano:
-        session.commit()
         return MensagemSaida(
             acao=Acao.aguardar_humano, telefone=entrada.telefone, conversa_id=conversa.id
         )

@@ -3,7 +3,7 @@ from cryptography.fernet import Fernet
 
 from app.api.deps import get_llm
 from app.core.config import settings
-from app.llm import AnthropicLLM, LLMError, OpenAICompativelLLM
+from app.llm import AnthropicLLM, IaNaoConfiguradaError, OpenAICompativelLLM
 from app.llm.base import Provedor
 from app.llm.indisponivel import IaNaoConfigurada
 from app.services.configuracao import Alteracao, atualizar
@@ -17,9 +17,9 @@ def chave(monkeypatch):
 def test_sem_configuracao_devolve_ia_nao_configurada(session):
     llm = get_llm(session)
     assert isinstance(llm, IaNaoConfigurada)
-    with pytest.raises(LLMError, match="IA não configurada"):
+    with pytest.raises(IaNaoConfiguradaError, match="IA não configurada"):
         llm.responder([])
-    with pytest.raises(LLMError, match="IA não configurada"):
+    with pytest.raises(IaNaoConfiguradaError, match="IA não configurada"):
         llm.conversar([], [])
 
 

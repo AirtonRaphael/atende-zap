@@ -4,6 +4,8 @@ O prompt vai em duas mensagens `system`: a primeira (regras + FAQ) não muda ent
 mensagens, para o cache do provedor; a segunda leva a data e a hora atuais.
 """
 import logging
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -13,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient
-from app.llm import LLM, Consumo, LLMError, Mensagens
+from app.llm import LLM, Consumo, IaNaoConfiguradaError, LLMError, Mensagens
 from app.models import Conversa, Mensagem
 from app.models.mensagem import Origem
 from app.services import configuracao, faq
@@ -26,20 +28,21 @@ log = logging.getLogger(__name__)
 HISTORICO_MAX = 10  # mensagens anteriores enviadas ao modelo
 CARACTERES_POR_MENSAGEM = 1000  # cada mensagem do histórico é cortada nesse tamanho
 MAX_RODADAS = 4  # chamadas ao modelo por mensagem do cliente
+PRAZO_TOTAL_SEG = 45  # sem nova rodada depois disso (o n8n espera a API por 60 s)
 RESPOSTA_MAX_CARACTERES = 1000  # resposta cortada antes de ir ao WhatsApp
 LIMITE_RESPOSTAS_HORA = 20  # respostas do bot por conversa por hora; acima, transfere
 
 __all__ = [
     "CARACTERES_POR_MENSAGEM", "FAQ_MAX_CARACTERES", "HISTORICO_MAX", "LIMITE_RESPOSTAS_HORA",
-    "MAX_RODADAS", "RESPOSTA_ERRO_LLM", "RESPOSTA_MAX_CARACTERES", "ResultadoAgente",
-    "montar_mensagens", "responder",
+    "MAX_RODADAS", "PRAZO_TOTAL_SEG", "RESPOSTA_ERRO_LLM", "RESPOSTA_MAX_CARACTERES",
+    "ResultadoAgente", "montar_mensagens", "responder",
 ]
 
 RESPOSTA_ERRO_LLM = (
     "Tive um problema para responder agora. "
     "Tente de novo em instantes ou digite *atendente* para falar com uma pessoa."
 )
-IA_NAO_CONFIGURADA = "IA não configurada"
+RESPOSTA_AGENDADO = "Pronto! Seu horário ficou marcado para {quando}."
 
 PROMPT_SISTEMA = """Você é o atendente virtual de {negocio} no WhatsApp.
 
@@ -54,7 +57,7 @@ Regras:
 Informações do negócio:
 {faq}"""  # noqa: E501
 
-PROMPT_AGORA = "Agora é {dia_semana}, {data}, {hora} (horário de Brasília)."
+PROMPT_AGORA = "Agora é {dia_semana}, {data}, {hora} ({fuso})."
 
 DIAS_SEMANA = (
     "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado",
@@ -70,18 +73,27 @@ class ResultadoAgente:
     consumo: Consumo  # soma de todas as rodadas
 
 
+def _rotulo_fuso(fuso: str) -> str:
+    return "horário de Brasília" if fuso == "America/Sao_Paulo" else fuso
+
+
 def _somar(a: Consumo, b: Consumo) -> Consumo:
     return Consumo(a.entrada + b.entrada, a.saida + b.saida, a.cache + b.cache)
 
 
 def _historico(session: Session, conversa: Conversa) -> list[Mensagem]:
+    """Últimas mensagens, começando sempre por uma do cliente (o corte pode cair numa
+    resposta do bot ou do atendente, e a Anthropic recusa conversa que começa pelo assistant)."""
     stmt = (
         select(Mensagem)
         .where(Mensagem.conversa_id == conversa.id)
         .order_by(Mensagem.id.desc())
         .limit(HISTORICO_MAX)
     )
-    return list(reversed(session.scalars(stmt).all()))
+    historico = list(reversed(session.scalars(stmt).all()))
+    while historico and historico[0].origem != Origem.cliente:
+        historico.pop(0)
+    return historico
 
 
 def montar_mensagens(
@@ -99,6 +111,7 @@ def montar_mensagens(
         dia_semana=DIAS_SEMANA[local.weekday()],
         data=local.strftime("%d/%m/%Y"),
         hora=local.strftime("%H:%M"),
+        fuso=_rotulo_fuso(settings.agenda_fuso),
     )
     msgs: Mensagens = [
         {"role": "system", "content": sistema},
@@ -129,14 +142,21 @@ def responder(
     telefone: str,
     nome: str | None,
     agora: datetime | None = None,
+    relogio: Callable[[], float] = time.monotonic,
 ) -> ResultadoAgente:
     agora = agora or datetime.now(UTC)
+    inicio = relogio()
     consumo = Consumo()
 
     def transferir() -> ResultadoAgente:
         return ResultadoAgente("", falhou=False, transferir=True, consumo=consumo)
 
     def erro() -> ResultadoAgente:
+        """Sem resposta do modelo. Se já agendou, confirma o horário em vez de dizer que falhou."""
+        if ctx.agendado is not None:
+            quando = ctx.agendado.strftime("%d/%m às %H:%M")
+            texto = RESPOSTA_AGENDADO.format(quando=quando)
+            return ResultadoAgente(texto, falhou=False, transferir=False, consumo=consumo)
         return ResultadoAgente(RESPOSTA_ERRO_LLM, falhou=True, transferir=False, consumo=consumo)
 
     if _respostas_na_ultima_hora(session, conversa, agora) >= LIMITE_RESPOSTAS_HORA:
@@ -147,18 +167,26 @@ def responder(
     msgs = montar_mensagens(session, conversa, negocio, agora)
     ctx = Contexto(session, calendario, telefone, nome, agora)
 
-    for _ in range(MAX_RODADAS):
+    for rodada in range(MAX_RODADAS):
+        if relogio() - inicio >= PRAZO_TOTAL_SEG:
+            log.warning("conversa %s: prazo de %ss estourado", conversa.id, PRAZO_TOTAL_SEG)
+            return erro()
+        ultima = rodada == MAX_RODADAS - 1  # última: o modelo não pode chamar ferramentas
         try:
-            resposta = llm.conversar(msgs, FERRAMENTAS)
+            resposta = llm.conversar(msgs, FERRAMENTAS, so_texto=ultima)
+        except IaNaoConfiguradaError:
+            return transferir()  # sem IA: o cliente fala com uma pessoa, sem contar falha
         except LLMError as e:
-            if str(e) == IA_NAO_CONFIGURADA:
-                return transferir()  # sem IA: o cliente fala com uma pessoa, sem contar falha
             log.warning("falha no LLM %s: %s", llm.nome, type(e).__name__)
             return erro()
         consumo = _somar(consumo, resposta.consumo)
-        if not resposta.chamadas:
+        if ultima or not resposta.chamadas:
             texto = (resposta.texto or "").strip()
             if not texto:
+                if ultima and resposta.chamadas:
+                    log.warning(
+                        "conversa %s: limite de %s rodadas atingido", conversa.id, MAX_RODADAS
+                    )
                 return erro()
             return ResultadoAgente(
                 texto[:RESPOSTA_MAX_CARACTERES], falhou=False, transferir=False, consumo=consumo
@@ -171,5 +199,4 @@ def responder(
         if ctx.transferir:
             return transferir()
 
-    log.warning("conversa %s: limite de %s rodadas atingido", conversa.id, MAX_RODADAS)
-    return erro()
+    return erro()  # inalcançável: a última rodada sempre retorna

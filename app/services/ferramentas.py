@@ -1,7 +1,8 @@
 """Ferramentas do agente: schemas (formato OpenAI) e execução segura.
 
 O telefone nunca é argumento: o agendamento é sempre do cliente da conversa.
-Toda falha vira {"erro": ...}; `executar` nunca levanta.
+Toda falha vira {"erro": ...}; `executar` nunca levanta. Erro inesperado desfaz a
+transação aberta (a mensagem do cliente já foi gravada por `conversa.processar`).
 """
 import json
 import logging
@@ -27,6 +28,7 @@ class Contexto:
     nome: str | None
     agora: datetime
     transferir: bool = False
+    agendado: datetime | None = None  # início (fuso da agenda) do horário marcado nesta vez
 
 
 def _ferramenta(nome: str, descricao: str, props: dict, obrigatorios: list[str]) -> dict:
@@ -101,6 +103,7 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
     agendar(ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, agora=ctx.agora)
+    ctx.agendado = inicio
     return {"ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
 
 
@@ -136,4 +139,6 @@ def executar(ctx: Contexto, chamada: ChamadaFerramenta) -> str:
         return _json({"erro": "Agenda indisponível agora"})
     except Exception as e:  # nunca vaza para o loop do agente
         log.error("ferramenta %s falhou: %s", chamada.nome, type(e).__name__)
+        # erro de banco deixa a sessão pendente de rollback: sem isso a resposta não grava
+        ctx.session.rollback()
         return _json({"erro": "Não foi possível concluir a ação"})

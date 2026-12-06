@@ -4,6 +4,7 @@ from app.llm.base import (
     LLM,
     ChamadaFerramenta,
     Consumo,
+    IaNaoConfiguradaError,
     LLMError,
     Mensagens,
     Provedor,
@@ -17,7 +18,7 @@ from app.llm.indisponivel import IaNaoConfigurada
 def criar_llm_provedor(provedor: Provedor, api_key: str, modelo: str) -> LLM:
     """Adapter do provedor escolhido pelo assinante (chave própria)."""
     if not api_key or not modelo:
-        raise LLMError("IA não configurada")
+        raise IaNaoConfiguradaError()
     if provedor == Provedor.anthropic:
         return AnthropicLLM(api_key, modelo)
     url = URLS_OPENAI_COMPATIVEL[provedor]
@@ -30,6 +31,6 @@ def criar_llm_provedor(provedor: Provedor, api_key: str, modelo: str) -> LLM:
 
 __all__ = [
     "LLM", "AnthropicLLM", "ChamadaFerramenta", "Consumo", "OpenAICompativelLLM", "Provedor",
-    "criar_llm_provedor", "FakeLLM", "GroqLLM", "IaNaoConfigurada", "LLMError", "Mensagens",
-    "RespostaLLM",
+    "criar_llm_provedor", "FakeLLM", "GroqLLM", "IaNaoConfigurada", "IaNaoConfiguradaError",
+    "LLMError", "Mensagens", "RespostaLLM",
 ]

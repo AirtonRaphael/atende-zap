@@ -3,10 +3,12 @@ import json
 import httpx
 import pytest
 
+from app.core.config import settings
 from app.llm import (
     ChamadaFerramenta,
     FakeLLM,
     GroqLLM,
+    IaNaoConfiguradaError,
     LLMError,
     RespostaLLM,
 )
@@ -179,9 +181,9 @@ def test_criar_llm_provedor():
     a = criar_llm_provedor(Provedor.anthropic, "k", "claude-haiku-5-5")
     assert isinstance(a, AnthropicLLM)
     for prov in Provedor:
-        with pytest.raises(LLMError, match="IA não configurada"):
+        with pytest.raises(IaNaoConfiguradaError, match="IA não configurada"):
             criar_llm_provedor(prov, "", "m")
-        with pytest.raises(LLMError, match="IA não configurada"):
+        with pytest.raises(IaNaoConfiguradaError, match="IA não configurada"):
             criar_llm_provedor(prov, "k", "")
 
 
@@ -200,11 +202,12 @@ def test_openai_usa_max_completion_tokens_e_nao_manda_temperature():
     llm.conversar(MSGS, FERRAMENTAS)
     for corpo in vistos:
         assert corpo["max_completion_tokens"] == 77
+        assert corpo["reasoning_effort"] == "low"
         assert "max_tokens" not in corpo and "temperature" not in corpo
 
 
-@pytest.mark.parametrize("nome", ["gemini", "groq"])
-def test_gemini_e_groq_mantem_max_tokens_e_temperature(nome):
+@pytest.mark.parametrize(("nome", "esforco"), [("gemini", "low"), ("groq", None)])
+def test_gemini_e_groq_mantem_max_tokens_e_temperature(nome, esforco):
     from app.llm import OpenAICompativelLLM
 
     vistos = []
@@ -218,6 +221,36 @@ def test_gemini_e_groq_mantem_max_tokens_e_temperature(nome):
     )
     assert vistos[0]["max_tokens"] == 55 and vistos[0]["temperature"] == 0.3
     assert "max_completion_tokens" not in vistos[0]
+    assert vistos[0].get("reasoning_effort") == esforco
+
+
+def test_limites_padrao_cabem_em_modelos_de_raciocinio(monkeypatch):
+    from app.core.config import Settings
+    from app.llm import OpenAICompativelLLM, Provedor, criar_llm_provedor
+
+    assert Settings.model_fields["llm_max_tokens"].default == 2000
+    assert Settings.model_fields["llm_timeout"].default == 20.0
+    monkeypatch.setattr(settings, "llm_max_tokens", 2000)
+    for prov in (Provedor.openai, Provedor.gemini, Provedor.groq):
+        llm = criar_llm_provedor(prov, "k", "m")
+        assert isinstance(llm, OpenAICompativelLLM) and llm.max_tokens == 2000
+    assert OpenAICompativelLLM("openai", "k", "m", "http://llm").max_tokens == 2000
+
+
+def test_so_texto_pede_tool_choice_none_e_mantem_ferramentas():
+    from app.llm import OpenAICompativelLLM
+
+    vistos = []
+
+    def handler(req):
+        vistos.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "oi"}}]})
+
+    llm = OpenAICompativelLLM("gemini", "k", "m", "http://llm", client=_client(handler))
+    llm.conversar(MSGS, FERRAMENTAS)
+    llm.conversar(MSGS, FERRAMENTAS, so_texto=True)
+    assert "tool_choice" not in vistos[0] and vistos[0]["tools"] == FERRAMENTAS
+    assert vistos[1]["tool_choice"] == "none" and vistos[1]["tools"] == FERRAMENTAS
 
 
 def test_anthropic_client_tem_timeout_curto_e_uma_tentativa(monkeypatch):

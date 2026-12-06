@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.llm.base import LLMError, Mensagens, RespostaLLM
+from app.llm.base import IaNaoConfiguradaError, Mensagens, RespostaLLM
 
 
 class IaNaoConfigurada:
@@ -9,7 +9,9 @@ class IaNaoConfigurada:
     nome = "nenhum"
 
     def responder(self, mensagens: Mensagens) -> str:
-        raise LLMError("IA não configurada")
+        raise IaNaoConfiguradaError()
 
-    def conversar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]]) -> RespostaLLM:
-        raise LLMError("IA não configurada")
+    def conversar(
+        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+    ) -> RespostaLLM:
+        raise IaNaoConfiguradaError()

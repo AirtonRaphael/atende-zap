@@ -48,7 +48,7 @@ def _consumo(usage: object) -> Consumo:
 
 
 def _resposta(mensagem: object, provedor: str, consumo: Consumo | None = None) -> RespostaLLM:
-    """Converte a mensagem 'assistant' (formato OpenAI/Ollama) em RespostaLLM, sem alterá-la."""
+    """Converte a mensagem 'assistant' (formato OpenAI) em RespostaLLM, sem alterá-la."""
     if not isinstance(mensagem, dict):
         raise LLMError(f"{provedor}: formato inesperado")
     chamadas: list[ChamadaFerramenta] = []
@@ -80,8 +80,8 @@ class OpenAICompativelLLM:
         modelo: str,
         url: str,
         temperatura: float = 0.2,
-        max_tokens: int = 300,
-        timeout: float = 30.0,
+        max_tokens: int = 2000,
+        timeout: float = 20.0,
         client: httpx.Client | None = None,
     ) -> None:
         self.nome = nome
@@ -93,27 +93,32 @@ class OpenAICompativelLLM:
         )
 
     def _payload(self, mensagens: Mensagens) -> dict:
+        # o teto de saída inclui o raciocínio: com pouco, o modelo não chega a responder
         if self.nome == Provedor.openai:
             # modelos de raciocínio da OpenAI rejeitam max_tokens e temperature
             return {
                 "model": self.modelo,
                 "messages": mensagens,
                 "max_completion_tokens": self.max_tokens,
+                "reasoning_effort": "low",
             }
-        return {
+        payload = {
             "model": self.modelo,
             "messages": mensagens,
             "temperature": self.temperatura,
             "max_tokens": self.max_tokens,
         }
+        if self.nome == Provedor.gemini:
+            payload["reasoning_effort"] = "low"
+        return payload
 
-    def conversar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]]) -> RespostaLLM:
-        dados = _post(
-            self._client,
-            "/chat/completions",
-            {**self._payload(mensagens), "tools": ferramentas},
-            self.nome,
-        )
+    def conversar(
+        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+    ) -> RespostaLLM:
+        payload = {**self._payload(mensagens), "tools": ferramentas}
+        if so_texto:
+            payload["tool_choice"] = "none"
+        dados = _post(self._client, "/chat/completions", payload, self.nome)
         try:
             mensagem = dados["choices"][0]["message"]
             usage = dados.get("usage")
@@ -137,8 +142,8 @@ class GroqLLM(OpenAICompativelLLM):
         modelo: str,
         url: str = URLS_OPENAI_COMPATIVEL[Provedor.groq],
         temperatura: float = 0.2,
-        max_tokens: int = 300,
-        timeout: float = 30.0,
+        max_tokens: int = 2000,
+        timeout: float = 20.0,
         client: httpx.Client | None = None,
     ) -> None:
         if not api_key:
