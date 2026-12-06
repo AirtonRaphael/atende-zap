@@ -113,8 +113,9 @@ e espera receber `1234` de volta, em texto puro. O n8n não sabe qual é o seu t
 
 Os 5 nós HTTP (**API verificar token**, **API validar assinatura**, **API /mensagens**,
 **API enviar resposta**, **API avisar atendente**) usam a mesma credencial **API Atendente**
-(Header Auth, `X-API-Key`). Nenhum token da Meta, App Secret ou verify token existe no n8n:
-nem em credencial, nem em variável, nem nos dados das execuções.
+(Header Auth, `X-API-Key`). Nenhum token da Meta nem App Secret existe no n8n, nem em credencial, nem em variável, nem nos
+dados das execuções. O verify token também não é guardado nem comparado no n8n; só passa por ele
+na URL do GET de verificação da Meta (`hub.verify_token`), então aparece nos dados dessa execução.
 
 ### Como o workflow é mantido
 
@@ -188,20 +189,35 @@ O nó mostra um aviso vermelho enquanto a credencial não estiver escolhida.
 **4.8 Ativar:** use o botão de ativar/publicar no topo do editor. Só assim a Production URL (`/webhook/whatsapp`) passa a responder.
 
 **4.9 Salvar a configuração do WhatsApp no painel.** Com `CONFIG_CHAVE` no `.env` e a API recriada
-(`docker compose up -d api`, passo 4.4), abra http://localhost:8000/painel/configuracoes
+(`docker compose up -d api n8n`, passo 4.4), abra http://localhost:8000/painel/configuracoes
 (usuário `admin`, senha do `PAINEL_SENHA`).
 
 Para os **testes locais** (Testes 1 a 7), preencha valores de mentira e clique **Salvar**:
 
 - **Segredo do app (App Secret):** `segredo-local`. É com ele que a API confere a assinatura; o script de simulação usa o mesmo valor.
 - **Telefone do atendente:** `5511988880000` (só para o aviso de transferência aparecer no Teste 5).
-- Phone number ID e token: qualquer texto, ou deixe vazio. Sem valores reais da Meta, só o envio falha (502), o resto do fluxo funciona.
+- Phone number ID e WABA: só números (ex.: `123456789`), ou deixe vazio. Token: qualquer texto, ou deixe vazio. Sem valores reais da Meta, só o envio falha (502), o resto do fluxo funciona.
 
 O **verify token** você não digita: o painel gera um e mostra no bloco **Cole isto na Meta**
 (campo "Verify token", com botão Copiar). Anote esse valor: é ele que o Teste 2 usa.
 
 **Testar conexão** e **Ativar recebimento** só fazem sentido com credenciais reais da Meta
 (Teste 8); nos testes locais, pule os dois.
+
+### Atualizando de uma versão anterior
+
+Se você já usava uma versão em que o token da Meta ficava no `.env` e no n8n:
+
+1. `docker compose exec api alembic upgrade head` (cria a tabela de configuração).
+2. Gere a `CONFIG_CHAVE` e ponha no `.env` (comando em `.env.example`); guarde-a: sem ela os
+   segredos salvos não abrem.
+3. Defina `API_TOKEN` no `.env` (`openssl rand -hex 32`). Sem ele as rotas `/whatsapp/*` respondem 503.
+4. `docker compose up -d api n8n` para recriar os containers com o `.env` novo.
+5. Reimporte o workflow (`make n8n-import`) e publique-o de novo.
+6. Em **Painel > Configurações**, preencha token, Phone number ID, WABA, App Secret e telefone do atendente.
+7. Na Meta, recadastre o webhook com o **novo verify token** (gerado pelo painel, bloco "Cole isto na Meta").
+8. No n8n, apague a credencial antiga **WhatsApp Cloud API**.
+9. Remova as variáveis `WHATSAPP_*` do `.env`.
 
 ## 5. Roteiro de testes manuais
 

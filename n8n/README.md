@@ -64,6 +64,12 @@ nem variáveis `WHATSAPP_*` no n8n.
 5. No painel, clique **Ativar recebimento**.
 6. Mande "que horas abre?" do seu WhatsApp para o número de teste.
 
+## Atualizando de uma versão anterior
+
+Já usava o token da Meta no `.env`/n8n? Siga "Atualizando de uma versão anterior" em
+[docs/guia-n8n.md](../docs/guia-n8n.md#atualizando-de-uma-versão-anterior) (migration, `CONFIG_CHAVE`,
+`API_TOKEN`, reimportar o workflow, novo verify token na Meta).
+
 ## Limitações
 
 - O quick tunnel muda de URL a cada reinício: repita o passo 1 (`N8N_WEBHOOK_URL`) e o 4.
