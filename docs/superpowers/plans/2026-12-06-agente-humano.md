@@ -44,7 +44,7 @@
 - Create templates: `app/templates/layout.html` (barra vertical), `app/templates/config/{negocio,informacoes,aprendizados,whatsapp,ia}.html`; refazer `lista.html`, `conversa.html`; `configuracoes.html` vira base das abas.
 - Modify `app/services/{handoff,agente,ferramentas,agenda,conversa,configuracao}.py`, `app/api/painel.py`, `app/models/{configuracao,conversa}.py`, `app/main.py`, `app/seed.py`, `app/static/painel.css`, `app/core/config.py`, `.env.example`, `README.md`.
 - Delete `app/api/faq.py`, `app/models/faq.py`, `app/services/faq.py` (o que ainda for usado migra para `conhecimento.py`), testes do FAQ.
-- Migrations: `0007_horario_assinante.py` (Task 2), `0008_conhecimento.py` (Task 3, converte o FAQ em texto livre e remove `faq`), `0009_transferida_em.py` (Task 7), `0010_aprendizados.py` (Task 8).
+- Migrations: `0007_horario_assinante.py` (Task 2), `0008_conhecimento.py` (Task 3, converte o FAQ em texto livre e remove `faq`), `0008_transferida_em.py` (Task 7), `0009_aprendizados.py` (Task 8).
 
 ---
 
@@ -181,17 +181,21 @@ Horário de funcionamento fica na base de conhecimento (texto livre/árvore), n�
 **Files:** Create `app/templates/layout.html`, `app/templates/config/{negocio,informacoes,whatsapp,ia}.html`; Modify `app/api/painel.py`, `app/templates/{base,lista,configuracoes}.html`, `app/static/painel.css`; tests `tests/unit/test_painel.py`, `tests/unit/test_painel_config.py`, `tests/unit/test_painel_informacoes.py` (novo).
 
 **Interfaces:**
-- Consumes: `configuracao` (Task 2 campos de horário), `conhecimento` (Task 3), `organizador` (Task 4), rotas atuais de testar/ativar/testar-ia.
+- Consumes: `configuracao`, `conhecimento` (Task 3), `organizador` (Task 4), rotas atuais de testar/ativar/testar-ia.
 - Produces (rotas, todas com `autenticar`; POSTs com CSRF):
   - `GET /painel/configuracoes` → 303 para `/painel/configuracoes/negocio`.
   - `GET /painel/configuracoes/{aba}`, `aba ∈ {negocio, informacoes, aprendizados, whatsapp, ia}`; outra → 404. (`aprendizados` mostra só "Nenhum aprendizado pendente" até a Task 8.)
-  - `POST /painel/configuracoes/{aba}` salva só os campos daquela aba (Negócio: nome, telefone do atendente, abre, fecha, dias como checkboxes seg–dom, duração; WhatsApp e IA: campos atuais). Validação: horários `HH:MM` com abre < fecha; duração 15–480; ao menos um dia.
+  - `POST /painel/configuracoes/{aba}` salva só os campos daquela aba (Negócio: nome e telefone do atendente — SEM campos de horário, decisão do usuário; WhatsApp e IA: campos atuais).
   - Informações: `POST .../informacoes` (salva texto livre, ≤ 30000), `POST .../informacoes/organizar` (exige `confirmar=1` se `arvore_editada`; senão mostra aviso de confirmação), `POST .../informacoes/nos/{no_id}` (edita nó do rascunho), `POST .../informacoes/publicar`.
   - Tela de Informações mostra: texto livre; botão Organizar; o **rascunho** (se houver) com cada nó editável, as `lacunas` e o alerta de `numeros_ausentes`; botão **Publicar**; e a árvore **publicada** atual (somente leitura) para comparar. Erro do organizador → mensagem em português, nada substituído.
   - `testar`, `ativar`, `testar-ia` redirecionam para a aba de origem.
 - Layout: `layout.html` com barra vertical à esquerda (lista de conversas com status e tempo da última mensagem; links Conversas e Configurações; no celular `< 768px` vira menu que abre e fecha com um botão) e área de conteúdo à direita. Abas de Configurações como menu horizontal no topo da área de conteúdo.
 
-- [ ] **Step 1: Testes que falham:** abas renderizam e exigem login; aba inválida 404; salvar Negócio grava horário e rejeita `abre >= fecha`; salvar uma aba não apaga campos das outras; organizar grava rascunho (FakeLLM) e mostra lacunas/alerta; organizar com `arvore_editada` sem `confirmar` não substitui; publicar troca a versão; erro do organizador não substitui; `GET /painel/configuracoes` redireciona; testes antigos de `/painel/configuracoes` migrados para as abas.
+**Carry-ins (rulings do final review da Task 1-5, obrigatórios nesta task):**
+- (a) Organizador na rota "organizar": usar `max_tokens` e `timeout` próprios (maiores que `llm_max_tokens=2000`/20 s globais; o organizador copia o texto em JSON — texto de até 30.000 caracteres precisa caber; verificar teto do adapter Anthropic em `app/llm/anthropic.py`) e tratar `LLMError`/`IaNaoConfigurada` com mensagem em português, sem substituir nada. Teste.
+- (b) `handoff.py`: `PERGUNTA_IDENTIDADE` está ancorada com `^`; "oi, você é humano?" / "olá, tô falando com um atendente?" ainda cai no texto `TEXTO_TRANSFERENCIA_PEDIDO` ("Claro!"). Remover a âncora (ou aceitar saudação opcional) mantendo pedidos reais ("quero falar com um atendente", "me passa para uma pessoa", "pode me passar para um atendente?") como PEDIDO. Testes com saudação.
+- (c) `conhecimento.editar_no` deve rejeitar título vazio (ValueError → mensagem na tela).
+- [ ] **Step 1: Testes que falham:** abas renderizam e exigem login; aba inválida 404; salvar Negócio grava nome/telefone; salvar uma aba não apaga campos das outras; organizar grava rascunho (FakeLLM) e mostra lacunas/alerta; organizar com `arvore_editada` sem `confirmar` não substitui; publicar troca a versão; erro do organizador não substitui; `GET /painel/configuracoes` redireciona; testes antigos de `/painel/configuracoes` migrados para as abas.
 - [ ] **Step 2–4:** ver falhar, implementar, suíte + ruff.
 - [ ] **Step 5: Verificação visual** (subir a API e abrir `/painel/configuracoes/informacoes` no navegador; conferir abas e barra em largura de celular).
 - [ ] **Step 6: Commit** `feat: painel com barra lateral e configurações em abas, incluindo informações do negócio`
@@ -200,7 +204,7 @@ Horário de funcionamento fica na base de conhecimento (texto livre/árvore), n�
 
 ### Task 7: Atendente responde pela conversa
 
-**Files:** Create `app/static/painel.js`; Modify `app/api/painel.py`, `app/templates/conversa.html`, `app/models/conversa.py`, `app/services/handoff.py`, `app/static/painel.css`; Create `migrations/versions/0009_transferida_em.py`; tests `tests/unit/test_painel_atendimento.py` (novo).
+**Files:** Create `app/static/painel.js`; Modify `app/api/painel.py`, `app/templates/conversa.html`, `app/models/conversa.py`, `app/services/handoff.py`, `app/static/painel.css`; Create `migrations/versions/0008_transferida_em.py`; tests `tests/unit/test_painel_atendimento.py` (novo).
 
 **Interfaces:**
 - Consumes: `deps.criar_whatsapp(cfg, http)`, `deps.get_whatsapp_http`, `WhatsAppClient.enviar_texto(telefone, texto) -> wamid`, `WhatsAppError(mensagem, codigo)`.
@@ -219,7 +223,7 @@ Horário de funcionamento fica na base de conhecimento (texto livre/árvore), n�
 
 ### Task 8: Aprendizados com aprovação
 
-**Files:** Create `app/models/aprendizado.py`, `app/services/aprendizado.py`, `app/templates/config/aprendizados.html`; Modify `app/api/painel.py` (devolver-bot e rotas); Create `migrations/versions/0010_aprendizados.py`; tests `tests/unit/test_aprendizado.py` (novo), `tests/unit/test_painel.py`.
+**Files:** Create `app/models/aprendizado.py`, `app/services/aprendizado.py`, `app/templates/config/aprendizados.html`; Modify `app/api/painel.py` (devolver-bot e rotas); Create `migrations/versions/0009_aprendizados.py`; tests `tests/unit/test_aprendizado.py` (novo), `tests/unit/test_painel.py`.
 
 **Interfaces:**
 - Consumes: `get_llm`, `LLM.responder`, `conhecimento.indice/ler/anexar`, `Configuracao.informacoes_texto`, `Conversa.transferida_em` (Task 7).
