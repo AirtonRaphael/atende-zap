@@ -1,5 +1,5 @@
 from app.core.config import Settings, settings
-from app.llm.base import LLM, LLMError, Mensagens
+from app.llm.base import LLM, ChamadaFerramenta, LLMError, Mensagens, RespostaLLM
 from app.llm.fake import FakeLLM
 from app.llm.fallback import FallbackLLM
 from app.llm.http import GroqLLM, OllamaLLM
@@ -33,5 +33,6 @@ def criar_llm(cfg: Settings = settings) -> LLM:
 
 
 __all__ = [
-    "LLM", "FakeLLM", "FallbackLLM", "GroqLLM", "LLMError", "Mensagens", "OllamaLLM", "criar_llm",
+    "LLM", "ChamadaFerramenta", "FakeLLM", "FallbackLLM", "GroqLLM", "LLMError", "Mensagens",
+    "OllamaLLM", "RespostaLLM", "criar_llm",
 ]

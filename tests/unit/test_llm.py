@@ -4,7 +4,16 @@ import httpx
 import pytest
 
 from app.core.config import Settings
-from app.llm import FakeLLM, FallbackLLM, GroqLLM, LLMError, OllamaLLM, criar_llm
+from app.llm import (
+    ChamadaFerramenta,
+    FakeLLM,
+    FallbackLLM,
+    GroqLLM,
+    LLMError,
+    OllamaLLM,
+    RespostaLLM,
+    criar_llm,
+)
 
 MSGS = [{"role": "system", "content": "regras"}, {"role": "user", "content": "oi"}]
 
@@ -110,7 +119,7 @@ def test_fake_fila_padrao_e_chamadas():
     with pytest.raises(LLMError):
         fake.responder(MSGS)
     assert fake.responder(MSGS) == "sempre"
-    assert len(fake.chamadas) == 3 and fake.chamadas[0] is MSGS
+    assert len(fake.chamadas) == 3 and fake.chamadas[0] == MSGS
 
 
 # Fallback
@@ -152,3 +161,87 @@ def test_criar_llm_por_provedor():
 def test_criar_llm_invalido():
     with pytest.raises(ValueError, match="inválido"):
         criar_llm(_cfg(llm_provider="gpt"))
+
+
+# Ferramentas
+FERRAMENTAS = [{"type": "function", "function": {"name": "f", "parameters": {"type": "object"}}}]
+
+
+def test_groq_conversar_envia_tools_e_le_tool_calls():
+    vistos = {}
+    msg = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function",
+         "function": {"name": "agendar", "arguments": '{"data_hora": "2026-12-10T19:00"}'}}]}
+
+    def handler(req):
+        vistos["body"] = json.loads(req.content)
+        return httpx.Response(200, json={"choices": [{"message": msg}]})
+
+    llm = GroqLLM("k", "m", client=_client(handler))
+    r = llm.conversar(MSGS, FERRAMENTAS)
+    assert vistos["body"]["tools"] == FERRAMENTAS
+    assert r.texto is None
+    assert r.chamadas == [ChamadaFerramenta("c1", "agendar", {"data_hora": "2026-12-10T19:00"})]
+
+
+def test_groq_conversar_preserva_mensagem_bruta():
+    msg = {"role": "assistant", "content": None, "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{}"},
+         "extra_content": {"google": {"thought_signature": "SIG"}}}]}
+    llm = GroqLLM("k", "m", client=_client(_json({"choices": [{"message": msg}]})))
+    assert llm.conversar(MSGS, FERRAMENTAS).mensagem == msg
+
+
+def test_groq_conversar_so_texto():
+    msg = {"role": "assistant", "content": " Oi! "}
+    llm = GroqLLM("k", "m", client=_client(_json({"choices": [{"message": msg}]})))
+    r = llm.conversar(MSGS, FERRAMENTAS)
+    assert (r.texto, r.chamadas) == ("Oi!", [])
+
+
+def test_groq_conversar_argumentos_json_invalido_vira_llmerror():
+    msg = {"role": "assistant", "tool_calls": [
+        {"id": "c1", "type": "function", "function": {"name": "f", "arguments": "{quebrado"}}]}
+    llm = GroqLLM("k", "m", client=_client(_json({"choices": [{"message": msg}]})))
+    with pytest.raises(LLMError, match="formato"):
+        llm.conversar(MSGS, FERRAMENTAS)
+
+
+def test_groq_conversar_sem_texto_e_sem_chamada_vira_llmerror():
+    llm = GroqLLM("k", "m", client=_client(_json({"choices": [{"message": {"content": ""}}]})))
+    with pytest.raises(LLMError, match="vazia"):
+        llm.conversar(MSGS, FERRAMENTAS)
+
+
+def test_ollama_conversar_le_tool_calls_com_argumentos_dict():
+    msg = {"role": "assistant", "content": "", "tool_calls": [
+        {"function": {"name": "consultar_horarios", "arguments": {"data": "2026-12-10"}}}]}
+    llm = OllamaLLM("http://llm", "q", client=_client(_json({"message": msg})))
+    r = llm.conversar(MSGS, FERRAMENTAS)
+    assert r.chamadas == [ChamadaFerramenta("call_0", "consultar_horarios", {"data": "2026-12-10"})]
+
+
+def test_fallback_conversar_tenta_o_proximo():
+    a = FakeLLM([LLMError("a caiu")])
+    b = FakeLLM(["oi"])
+    assert FallbackLLM([a, b]).conversar(MSGS, FERRAMENTAS).texto == "oi"
+
+
+def test_fake_conversar_aceita_str_resposta_e_excecao():
+    chamada = RespostaLLM(None, [ChamadaFerramenta("c", "f", {})], {"role": "assistant"})
+    fake = FakeLLM([chamada, "fim", LLMError("x")])
+    assert fake.conversar(MSGS, FERRAMENTAS) is chamada
+    assert fake.conversar(MSGS, FERRAMENTAS).texto == "fim"
+    with pytest.raises(LLMError):
+        fake.conversar(MSGS, FERRAMENTAS)
+    assert fake.ferramentas_vistas == [FERRAMENTAS] * 3
+
+
+def test_fake_guarda_copia_das_mensagens():
+    fake = FakeLLM(["a", "b"])
+    msgs = list(MSGS)
+    fake.conversar(msgs, FERRAMENTAS)
+    msgs.append({"role": "user", "content": "mais"})
+    fake.responder(msgs)
+    assert fake.chamadas[0] == MSGS
+    assert len(fake.chamadas[1]) == 3

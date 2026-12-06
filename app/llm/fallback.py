@@ -1,6 +1,7 @@
 import logging
+from typing import Any
 
-from app.llm.base import LLM, LLMError, Mensagens
+from app.llm.base import LLM, LLMError, Mensagens, RespostaLLM
 
 log = logging.getLogger(__name__)
 
@@ -19,6 +20,16 @@ class FallbackLLM:
         for p in self.provedores:
             try:
                 return p.responder(mensagens)
+            except LLMError as e:
+                log.warning("LLM %s falhou: %s", p.nome, e)  # sem texto do cliente (LGPD)
+                erros.append(str(e))
+        raise LLMError("; ".join(erros))
+
+    def conversar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]]) -> RespostaLLM:
+        erros: list[str] = []
+        for p in self.provedores:
+            try:
+                return p.conversar(mensagens, ferramentas)
             except LLMError as e:
                 log.warning("LLM %s falhou: %s", p.nome, e)  # sem texto do cliente (LGPD)
                 erros.append(str(e))
