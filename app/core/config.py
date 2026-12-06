@@ -38,7 +38,10 @@ class Settings(BaseSettings):
     # Painel (HTTP Basic). Sem senha configurada, o painel fica bloqueado.
     painel_usuario: str = "admin"
     painel_senha: str = ""
-    negocio_nome: str = "Pizzaria Bella Massa"
+    painel_url: str = "http://localhost:8000"
+
+    # Chave Fernet que cifra os segredos guardados na tabela de configuração.
+    config_chave: str = ""
 
 
 settings = Settings()

@@ -14,7 +14,7 @@ from app.core.config import settings
 from app.db.session import get_session
 from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
-from app.services import handoff
+from app.services import configuracao, handoff
 
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
 basic = HTTPBasic(realm="Painel")
@@ -75,7 +75,7 @@ def lista(
             "conversas": conversas,
             "filtro": status.value if status else "todas",
             "contagens": _contagens(session),
-            "negocio": settings.negocio_nome,
+            "negocio": configuracao.obter(session).negocio_nome,
         },
     )
 
@@ -100,7 +100,7 @@ def detalhe(request: Request, conversa_id: int, session: SessionDep) -> HTMLResp
             "conversa": conversa,
             "cliente": session.get(Cliente, conversa.cliente_id),
             "mensagens": mensagens,
-            "negocio": settings.negocio_nome,
+            "negocio": configuracao.obter(session).negocio_nome,
         },
     )
 

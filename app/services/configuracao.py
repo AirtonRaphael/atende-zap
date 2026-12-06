@@ -1,0 +1,71 @@
+"""Configuração única do negócio/WhatsApp, com segredos cifrados."""
+import secrets
+from dataclasses import dataclass
+
+from sqlalchemy.orm import Session
+
+from app.core.cripto import SegredoIlegivel, cifrar, decifrar
+from app.models.configuracao import Configuracao
+
+
+@dataclass
+class Alteracao:
+    """Campos None = não mexer; segredos "" também = não mexer."""
+
+    negocio_nome: str | None = None
+    atendente_telefone: str | None = None
+    whatsapp_phone_number_id: str | None = None
+    whatsapp_waba_id: str | None = None
+    whatsapp_token: str | None = None
+    whatsapp_app_secret: str | None = None
+
+
+def obter(session: Session) -> Configuracao:
+    cfg = session.get(Configuracao, 1)
+    if cfg is None:
+        cfg = Configuracao(
+            id=1,
+            negocio_nome="Meu negócio",
+            whatsapp_verify_token=secrets.token_urlsafe(18),
+        )
+        session.add(cfg)
+        session.commit()
+    return cfg
+
+
+def atualizar(session: Session, alt: Alteracao) -> Configuracao:
+    cfg = obter(session)
+    for campo in (
+        "negocio_nome",
+        "atendente_telefone",
+        "whatsapp_phone_number_id",
+        "whatsapp_waba_id",
+    ):
+        valor = getattr(alt, campo)
+        if valor is not None:
+            setattr(cfg, campo, valor.strip())
+    if alt.whatsapp_token and alt.whatsapp_token.strip():
+        cfg.whatsapp_token_cifrado = cifrar(alt.whatsapp_token.strip())
+    if alt.whatsapp_app_secret and alt.whatsapp_app_secret.strip():
+        cfg.whatsapp_app_secret_cifrado = cifrar(alt.whatsapp_app_secret.strip())
+    session.commit()
+    return cfg
+
+
+def token(cfg: Configuracao) -> str:
+    return decifrar(cfg.whatsapp_token_cifrado) if cfg.whatsapp_token_cifrado else ""
+
+
+def app_secret(cfg: Configuracao) -> str:
+    return (
+        decifrar(cfg.whatsapp_app_secret_cifrado) if cfg.whatsapp_app_secret_cifrado else ""
+    )
+
+
+def mascarar(segredo_cifrado: str) -> str:
+    if not segredo_cifrado:
+        return ""
+    try:
+        return "…" + decifrar(segredo_cifrado)[-4:]
+    except SegredoIlegivel:
+        return "ilegível"

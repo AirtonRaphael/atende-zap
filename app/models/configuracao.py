@@ -1,0 +1,25 @@
+from datetime import datetime
+
+from sqlalchemy import DateTime, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+class Configuracao(Base):
+    """Linha única (id=1) com as configurações do negócio e do WhatsApp."""
+
+    __tablename__ = "configuracao"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    negocio_nome: Mapped[str] = mapped_column(String(120), default="Meu negócio")
+    atendente_telefone: Mapped[str] = mapped_column(String(20), default="")
+    whatsapp_phone_number_id: Mapped[str] = mapped_column(String(40), default="")
+    whatsapp_waba_id: Mapped[str] = mapped_column(String(40), default="")
+    whatsapp_api_versao: Mapped[str] = mapped_column(String(10), default="v23.0")
+    whatsapp_verify_token: Mapped[str] = mapped_column(String(64), default="")
+    whatsapp_token_cifrado: Mapped[str] = mapped_column(Text, default="")
+    whatsapp_app_secret_cifrado: Mapped[str] = mapped_column(Text, default="")
+    atualizada_em: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
