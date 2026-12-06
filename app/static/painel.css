@@ -200,3 +200,8 @@ main.tela-conversa {
   .conversa-corpo .historico { padding: 12px; }
   .rodape { padding: 8px 12px; }
 }
+
+.contador {
+  display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px;
+  background: var(--verde); color: #fff; font-size: 12px; line-height: 18px; text-align: center;
+}

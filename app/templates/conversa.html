@@ -5,6 +5,7 @@
 {% block conteudo %}
 <div id="conversa" class="conversa-corpo" data-id="{{ conversa.id }}" data-status="{{ conversa.status.value }}"
      data-ultimo="{{ mensagens[-1].id if mensagens else 0 }}">
+  {% if aviso %}<p class="aviso ok" role="status">{{ aviso }}</p>{% endif %}
   <header class="cabecalho">
     <div>
       <h1>{{ cliente.nome or "Sem nome" }}</h1>

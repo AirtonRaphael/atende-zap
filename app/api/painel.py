@@ -1,6 +1,7 @@
 """Painel web do atendente: lista de conversas, histórico e devolver para o bot.
 
 As telas de Configurações ficam em `painel_config`; o layout (barra lateral) é comum."""
+import logging
 import re
 import secrets
 from pathlib import Path
@@ -15,15 +16,17 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import criar_whatsapp, get_whatsapp_http
+from app.api.deps import criar_whatsapp, get_llm, get_whatsapp_http
 from app.core.config import settings
 from app.db.session import get_session
 from app.integrations.whatsapp import WhatsAppError
-from app.models import Cliente, Conversa, Mensagem
+from app.llm import LLM
+from app.models import Aprendizado, Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Direcao, Origem
-from app.services import configuracao, handoff
+from app.services import aprendizado, configuracao, handoff
 
+logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
 basic = HTTPBasic(realm="Painel")
 
@@ -88,6 +91,11 @@ def contexto(session: Session, **extra) -> dict:
     return {
         "negocio": configuracao.obter(session).negocio_nome,
         "barra": barra_lateral(session),
+        "aprendizados_pendentes": session.scalar(
+            select(func.count()).select_from(Aprendizado).where(
+                Aprendizado.status == aprendizado.PENDENTE
+            )
+        ),
         **extra,
     }
 
@@ -141,8 +149,20 @@ def _conversa_ou_404(session: Session, conversa_id: int) -> Conversa:
 
 
 @router.get("/conversas/{conversa_id}", response_class=HTMLResponse)
-def detalhe(request: Request, conversa_id: int, session: SessionDep) -> HTMLResponse:
+def detalhe(
+    request: Request, conversa_id: int, session: SessionDep, msg: str | None = None
+) -> HTMLResponse:
     conversa = _conversa_ou_404(session, conversa_id)
+    aviso = None
+    if msg == "aprendizados":  # texto fixo; só o número vem do banco, nunca da URL
+        n = session.scalar(
+            select(func.count()).select_from(Aprendizado).where(
+                Aprendizado.conversa_id == conversa_id,
+                Aprendizado.status == aprendizado.PENDENTE,
+            )
+        )
+        if n:
+            aviso = f"{n} aprendizado(s) para revisar em Configurações > Aprendizados"
     mensagens = session.scalars(
         select(Mensagem).where(Mensagem.conversa_id == conversa_id).order_by(Mensagem.id)
     ).all()
@@ -155,18 +175,30 @@ def detalhe(request: Request, conversa_id: int, session: SessionDep) -> HTMLResp
             cliente=session.get(Cliente, conversa.cliente_id),
             mensagens=mensagens,
             ativa_id=conversa_id,
+            aviso=aviso,
         ),
     )
 
 
 @router.post("/conversas/{conversa_id}/devolver-bot")
-def devolver_bot(conversa_id: int, session: SessionDep) -> RedirectResponse:
+def devolver_bot(
+    conversa_id: int, session: SessionDep, llm: Annotated[LLM, Depends(get_llm)]
+) -> RedirectResponse:
     conversa = _conversa_ou_404(session, conversa_id)
+    criados = 0
     if conversa.status == StatusConversa.humano:
+        try:  # aprender com o atendimento nunca impede de devolver a conversa
+            criados = aprendizado.gerar_ao_devolver(session, llm, conversa)
+        except Exception:
+            session.rollback()
+            logger.warning("Falha ao gerar aprendizados da conversa %s", conversa_id)
+            criados = 0
+        conversa = _conversa_ou_404(session, conversa_id)
         handoff.devolver_bot(conversa)
         session.commit()
+    destino = f"/painel/conversas/{conversa_id}" + ("?msg=aprendizados" if criados else "")
     # 303: o navegador volta para a conversa com GET (padrão Post/Redirect/Get)
-    return RedirectResponse(f"/painel/conversas/{conversa_id}", status.HTTP_303_SEE_OTHER)
+    return RedirectResponse(destino, status.HTTP_303_SEE_OTHER)
 
 
 ERRO_JANELA_24H = (

@@ -15,6 +15,7 @@ app.include_router(whatsapp.router, dependencies=[Depends(exigir_api_key_estrita
 # o painel usa HTTP Basic próprio
 app.include_router(painel.router)
 app.include_router(painel_config.router)
+app.include_router(painel_config.router_aprendizados)
 app.mount(
     "/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static"
 )

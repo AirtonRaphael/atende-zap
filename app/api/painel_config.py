@@ -23,7 +23,7 @@ from app.core.cripto import ChaveAusente
 from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM, IaNaoConfiguradaError, LLMError, Provedor
 from app.models import Mensagem
-from app.services import configuracao, conhecimento, organizador
+from app.services import aprendizado, configuracao, conhecimento, organizador
 from app.services.conhecimento import PUBLICADO, RASCUNHO, TEXTO_MAX, SemRascunho
 from app.services.organizador import OrganizacaoInvalida
 
@@ -45,6 +45,8 @@ _AVISOS = {
     "salvo": "Configurações salvas.",
     "ativado": "Recebimento ativado.",
     "publicado": "Árvore publicada: o atendente virtual já usa estas informações.",
+    "aprovado": "Aprendizado aprovado: o atendente virtual já pode usá-lo.",
+    "descartado": "Aprendizado descartado.",
     "no_salvo": "Tópico salvo no rascunho. Publique para o atendente virtual usar.",
 }
 # campos de cada aba (o POST grava só os da própria aba)
@@ -179,6 +181,8 @@ def _pagina(
         dados["mascara_llm"] = configuracao.mascarar(cfg.llm_chave_cifrada)
         dados["consumo"] = _consumo_do_mes(session)
         dados["provedores"] = _PROVEDORES
+    elif aba == "aprendizados":
+        dados["pendentes"] = aprendizado.pendentes(session)
     elif aba == "informacoes":
         rascunho = conhecimento.ler(session, RASCUNHO)
         dados["rascunho"] = rascunho
@@ -327,6 +331,41 @@ def publicar(request: Request, session: SessionDep) -> HTMLResponse | RedirectRe
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=publicado", status.HTTP_303_SEE_OTHER
     )
+
+
+# ---- Aprendizados ----
+
+router_aprendizados = APIRouter(
+    prefix="/painel/aprendizados",
+    tags=["painel"],
+    dependencies=[Depends(autenticar), Depends(proteger_csrf)],
+)
+_VOLTAR = "/painel/configuracoes/aprendizados"
+
+
+@router_aprendizados.post("/{aprendizado_id}/aprovar", response_model=None)
+def aprovar_aprendizado(
+    request: Request, aprendizado_id: int, session: SessionDep, form: Formulario
+) -> HTMLResponse | RedirectResponse:
+    try:
+        aprendizado.aprovar(
+            session, aprendizado_id, form.get("pergunta", ""),
+            form.get("resposta", "").replace("\r\n", "\n"), form.get("caminho", ""),
+        )
+    except ValueError as e:
+        return _pagina(request, session, "aprendizados", erro=str(e), status_code=422)
+    return RedirectResponse(f"{_VOLTAR}?msg=aprovado", status.HTTP_303_SEE_OTHER)
+
+
+@router_aprendizados.post("/{aprendizado_id}/descartar", response_model=None)
+def descartar_aprendizado(
+    request: Request, aprendizado_id: int, session: SessionDep
+) -> HTMLResponse | RedirectResponse:
+    try:
+        aprendizado.descartar(session, aprendizado_id)
+    except ValueError as e:
+        return _pagina(request, session, "aprendizados", erro=str(e), status_code=422)
+    return RedirectResponse(f"{_VOLTAR}?msg=descartado", status.HTTP_303_SEE_OTHER)
 
 
 # ---- Abas ----
