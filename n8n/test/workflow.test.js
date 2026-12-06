@@ -81,6 +81,10 @@ const validada = (nome, extra = {}) => ({
 });
 
 // --- estrutura --------------------------------------------------------------
+test('ID fixo: reimportar atualiza o mesmo workflow em vez de criar cópia', () => {
+  assert.equal(wf.id, 'oVWptNuHaEkQsurj');
+});
+
 test('só nós visuais: nenhum nó Code', () => {
   assert.equal(wf.nodes.filter((n) => n.type === 'n8n-nodes-base.code').length, 0);
 });

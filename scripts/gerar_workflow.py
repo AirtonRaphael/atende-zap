@@ -21,6 +21,9 @@ CREDENCIAL = "API Atendente"  # única credencial do n8n
 VALOR = "body.entry[0].changes[0].value"
 
 
+WORKFLOW_ID = "oVWptNuHaEkQsurj"
+
+
 def _id(nome: str) -> str:
     return str(uuid.uuid5(NS, nome))
 
@@ -248,6 +251,8 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
         "Avisar atendente?": liga(["API avisar atendente"], []),
     }
     return {
+        # ID fixo: `make n8n-import` atualiza o mesmo workflow em vez de criar uma cópia.
+        "id": WORKFLOW_ID,
         "name": "Atendente WhatsApp",
         "nodes": nos,
         "connections": conexoes,

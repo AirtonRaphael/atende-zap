@@ -176,6 +176,9 @@ make n8n-import
 ou pela tela: **Workflows > ⋯ > Import from file** e escolha `n8n/workflows/atendente-whatsapp.json`.
 Abra o workflow "Atendente WhatsApp": são 17 nós e 2 notas explicativas.
 
+O arquivo tem um ID fixo: rodar `make n8n-import` de novo **atualiza** o mesmo workflow (não cria
+cópia). O import sempre deixa o workflow desativado; depois de importar, clique em **Publish** outra vez.
+
 **4.7 Criar a credencial.** Em **Overview > Credentials > Create credential**, tipo **Header Auth**:
 
 | Nome | Name | Value |
@@ -213,7 +216,7 @@ Se você já usava uma versão em que o token da Meta ficava no `.env` e no n8n:
    segredos salvos não abrem.
 3. Defina `API_TOKEN` no `.env` (`openssl rand -hex 32`). Sem ele as rotas `/whatsapp/*` respondem 503.
 4. `docker compose up -d api n8n` para recriar os containers com o `.env` novo.
-5. Reimporte o workflow (`make n8n-import`) e publique-o de novo.
+5. Reimporte o workflow (`make n8n-import`) e publique-o de novo. Se aparecerem dois "Atendente WhatsApp" (imports antigos sem ID fixo), apague o que não estiver publicado.
 6. Em **Painel > Configurações**, preencha token, Phone number ID, WABA, App Secret e telefone do atendente.
 7. Na Meta, recadastre o webhook com o **novo verify token** (gerado pelo painel, bloco "Cole isto na Meta").
 8. No n8n, apague a credencial antiga **WhatsApp Cloud API**.
