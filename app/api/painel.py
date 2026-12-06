@@ -237,8 +237,9 @@ def novas_mensagens(
 
 
 @router.get("/barra", response_class=HTMLResponse)
-def barra(request: Request, session: SessionDep, ativa: int | None = None) -> HTMLResponse:
+def barra(request: Request, session: SessionDep, ativa: str = "") -> HTMLResponse:
     """Lista lateral de conversas (atualizada por polling)."""
+    ativa_id = int(ativa) if ativa.isdigit() else None
     return templates.TemplateResponse(
-        request, "_barra_conversas.html", {"barra": barra_lateral(session), "ativa_id": ativa}
+        request, "_barra_conversas.html", {"barra": barra_lateral(session), "ativa_id": ativa_id}
     )

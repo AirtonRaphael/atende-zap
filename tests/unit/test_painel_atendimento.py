@@ -123,3 +123,11 @@ def test_transferir_grava_transferida_em():
     assert conversa.transferida_em is None
     handoff.transferir(conversa)
     assert conversa.transferida_em is not None
+
+
+@pytest.mark.parametrize("query", ["", "?ativa=", "?ativa=1", "?ativa=abc"])
+def test_barra_aceita_ativa_vazia_valida_ou_ausente(client, query):
+    _conversa(client)
+    r = client.get(f"/painel/barra{query}", auth=AUTH)
+    assert r.status_code == 200
+    assert "/painel/conversas/" in r.text

@@ -7,7 +7,7 @@
   if (lista) {
     setInterval(function () {
       if (document.hidden) return;
-      fetch("/painel/barra?ativa=" + encodeURIComponent(lista.dataset.ativa || ""), {
+      fetch("/painel/barra" + (lista.dataset.ativa ? "?ativa=" + encodeURIComponent(lista.dataset.ativa) : ""), {
         credentials: "same-origin"
       }).then(function (r) { return r.ok ? r.text() : null; })
         .then(function (html) { if (html !== null) lista.innerHTML = html; })
