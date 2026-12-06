@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from enum import StrEnum
 from typing import Any, Protocol
 
 Mensagens = list[dict[str, Any]]
@@ -15,11 +16,26 @@ class ChamadaFerramenta:
     argumentos: dict[str, Any]
 
 
+class Provedor(StrEnum):
+    openai = "openai"
+    anthropic = "anthropic"
+    gemini = "gemini"
+    groq = "groq"
+
+
+@dataclass(frozen=True)
+class Consumo:
+    entrada: int = 0  # tokens de entrada cobrados (sem os lidos do cache)
+    saida: int = 0
+    cache: int = 0  # tokens de entrada lidos do cache
+
+
 @dataclass(frozen=True)
 class RespostaLLM:
     texto: str | None  # None quando só há chamadas
     chamadas: list[ChamadaFerramenta]
     mensagem: dict[str, Any]  # mensagem "assistant" como veio (reenviar no histórico)
+    consumo: Consumo = Consumo()
 
 
 class LLM(Protocol):

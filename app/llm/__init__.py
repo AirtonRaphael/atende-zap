@@ -1,8 +1,17 @@
 from app.core.config import Settings, settings
-from app.llm.base import LLM, ChamadaFerramenta, LLMError, Mensagens, RespostaLLM
+from app.llm.anthropic import AnthropicLLM
+from app.llm.base import (
+    LLM,
+    ChamadaFerramenta,
+    Consumo,
+    LLMError,
+    Mensagens,
+    Provedor,
+    RespostaLLM,
+)
 from app.llm.fake import FakeLLM
 from app.llm.fallback import FallbackLLM
-from app.llm.http import GroqLLM, OllamaLLM
+from app.llm.http import URLS_OPENAI_COMPATIVEL, GroqLLM, OllamaLLM, OpenAICompativelLLM
 
 
 def _ollama(cfg: Settings) -> OllamaLLM:
@@ -32,7 +41,22 @@ def criar_llm(cfg: Settings = settings) -> LLM:
     raise ValueError(f"LLM_PROVIDER inválido: {cfg.llm_provider!r}")
 
 
+def criar_llm_provedor(provedor: Provedor, api_key: str, modelo: str) -> LLM:
+    """Adapter do provedor escolhido pelo assinante (chave própria)."""
+    if not api_key or not modelo:
+        raise LLMError("IA não configurada")
+    if provedor == Provedor.anthropic:
+        return AnthropicLLM(api_key, modelo)
+    url = URLS_OPENAI_COMPATIVEL[provedor]
+    cfg = settings
+    return OpenAICompativelLLM(
+        provedor.value, api_key, modelo, url,
+        cfg.llm_temperature, cfg.llm_max_tokens, cfg.llm_timeout,
+    )
+
+
 __all__ = [
-    "LLM", "ChamadaFerramenta", "FakeLLM", "FallbackLLM", "GroqLLM", "LLMError", "Mensagens",
+    "LLM", "AnthropicLLM", "ChamadaFerramenta", "Consumo", "OpenAICompativelLLM", "Provedor",
+    "criar_llm_provedor", "FakeLLM", "FallbackLLM", "GroqLLM", "LLMError", "Mensagens",
     "OllamaLLM", "RespostaLLM", "criar_llm",
 ]

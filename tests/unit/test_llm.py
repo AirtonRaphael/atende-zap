@@ -245,3 +245,49 @@ def test_fake_guarda_copia_das_mensagens():
     fake.responder(msgs)
     assert fake.chamadas[0] == MSGS
     assert len(fake.chamadas[1]) == 3
+
+
+# Provedores (Task 4)
+def test_openai_compativel_le_consumo():
+    from app.llm import Consumo, OpenAICompativelLLM
+
+    msg = {"role": "assistant", "content": "oi"}
+    com = {"prompt_tokens": 100, "completion_tokens": 9,
+           "prompt_tokens_details": {"cached_tokens": 60}}
+    llm = OpenAICompativelLLM(
+        "openai", "k", "m", "http://llm",
+        client=_client(_json({"choices": [{"message": msg}], "usage": com})),
+    )
+    assert llm.conversar(MSGS, []).consumo == Consumo(40, 9, 60)
+    sem = {"prompt_tokens": 100, "completion_tokens": 9}
+    llm = OpenAICompativelLLM(
+        "openai", "k", "m", "http://llm",
+        client=_client(_json({"choices": [{"message": msg}], "usage": sem})),
+    )
+    assert llm.conversar(MSGS, []).consumo == Consumo(100, 9, 0)
+    llm = OpenAICompativelLLM(
+        "openai", "k", "m", "http://llm", client=_client(_json({"choices": [{"message": msg}]}))
+    )
+    assert llm.conversar(MSGS, []).consumo == Consumo()
+
+
+def test_criar_llm_provedor():
+    from app.llm import AnthropicLLM, OpenAICompativelLLM, Provedor, criar_llm_provedor
+
+    urls = {
+        Provedor.openai: "https://api.openai.com/v1",
+        Provedor.gemini: "https://generativelanguage.googleapis.com/v1beta/openai",
+        Provedor.groq: "https://api.groq.com/openai/v1",
+    }
+    for prov, url in urls.items():
+        llm = criar_llm_provedor(prov, "k", "m")
+        assert isinstance(llm, OpenAICompativelLLM)
+        assert llm.nome == prov.value
+        assert str(llm._client.base_url).rstrip("/") == url
+    a = criar_llm_provedor(Provedor.anthropic, "k", "claude-haiku-5-5")
+    assert isinstance(a, AnthropicLLM)
+    for prov in Provedor:
+        with pytest.raises(LLMError, match="IA não configurada"):
+            criar_llm_provedor(prov, "", "m")
+        with pytest.raises(LLMError, match="IA não configurada"):
+            criar_llm_provedor(prov, "k", "")
