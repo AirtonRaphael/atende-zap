@@ -2,7 +2,6 @@
 import re
 from datetime import UTC, datetime
 from typing import Annotated
-from urllib.parse import parse_qs
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -11,7 +10,14 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import criar_whatsapp, get_llm, get_llm_organizador, get_whatsapp_http
-from app.api.painel import SessionDep, autenticar, contexto, proteger_csrf, templates
+from app.api.painel import (
+    Formulario,
+    SessionDep,
+    autenticar,
+    contexto,
+    proteger_csrf,
+    templates,
+)
 from app.core.config import settings
 from app.core.cripto import ChaveAusente
 from app.integrations.whatsapp import WhatsAppError
@@ -58,15 +64,6 @@ _PROVEDORES = (
 )
 _MODELO_VALIDO = re.compile(r"[A-Za-z0-9._:/-]+")
 _SO_DIGITOS = re.compile(r"\d*")
-
-
-async def _formulario(request: Request) -> dict[str, str]:
-    """Lê application/x-www-form-urlencoded sem depender do python-multipart."""
-    corpo = (await request.body()).decode("utf-8", "replace")
-    return {k: v[-1] for k, v in parse_qs(corpo, keep_blank_values=True).items()}
-
-
-Formulario = Annotated[dict[str, str], Depends(_formulario)]
 
 
 def _segredo_ilegivel(cfg) -> bool:

@@ -173,3 +173,30 @@ textarea {
   main { grid-area: main; padding: 16px 12px 40px; }
   .acoes { flex-wrap: wrap; }
 }
+
+/* Conversa: cabeçalho e rodapé fixos; só o histórico rola */
+main.tela-conversa {
+  max-width: none; padding: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+}
+.conversa-corpo { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.conversa-corpo .cabecalho {
+  margin: 0; padding: 12px 16px; background: var(--cartao); border-bottom: 1px solid var(--borda);
+  flex: none;
+}
+.conversa-corpo .cabecalho h1 { overflow-wrap: anywhere; }
+.conversa-corpo .historico { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 16px; }
+.rodape { flex: none; padding: 10px 16px; background: var(--cartao); border-top: 1px solid var(--borda); }
+.rodape .aviso { margin: 0 0 8px; }
+.rodape .nota { margin: 6px 0 0; }
+.linha-envio { display: flex; gap: 8px; align-items: flex-end; }
+.linha-envio textarea { flex: 1; resize: none; max-height: 30vh; }
+.linha-envio button:disabled { opacity: .6; cursor: progress; }
+.msg time { display: block; text-align: right; }
+
+@media (max-width: 767px) {
+  main.tela-conversa { height: calc(100dvh - 56px); }
+  .conversa-corpo .cabecalho { padding: 8px 12px; }
+  .conversa-corpo .cabecalho h1 { font-size: 18px; }
+  .conversa-corpo .historico { padding: 12px; }
+  .rodape { padding: 8px 12px; }
+}

@@ -1,0 +1,12 @@
+{% for item in barra %}
+{% set c = item.conversa %}
+<li>
+  <a href="/painel/conversas/{{ c.id }}"{% if ativa_id == c.id %} aria-current="page" class="ativa"{% endif %}>
+    <span class="status status-{{ c.status.value }}">{{ c.status.value }}</span>
+    <strong>{{ item.cliente.nome or item.cliente.telefone }}</strong>
+    <time datetime="{{ c.atualizada_em.isoformat() }}">{{ c.atualizada_em.strftime("%d/%m %H:%M") }}</time>
+  </a>
+</li>
+{% else %}
+<li class="vazio">Nenhuma conversa ainda.</li>
+{% endfor %}

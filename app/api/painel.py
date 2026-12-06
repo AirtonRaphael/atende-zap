@@ -4,19 +4,23 @@ As telas de Configurações ficam em `painel_config`; o layout (barra lateral) �
 import secrets
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import criar_whatsapp, get_whatsapp_http
 from app.core.config import settings
 from app.db.session import get_session
+from app.integrations.whatsapp import WhatsAppError
 from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
+from app.models.mensagem import Direcao, Origem
 from app.services import configuracao, handoff
 
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
@@ -162,3 +166,79 @@ def devolver_bot(conversa_id: int, session: SessionDep) -> RedirectResponse:
         session.commit()
     # 303: o navegador volta para a conversa com GET (padrão Post/Redirect/Get)
     return RedirectResponse(f"/painel/conversas/{conversa_id}", status.HTTP_303_SEE_OTHER)
+
+
+ERRO_JANELA_24H = (
+    "Passaram mais de 24 h desde a última mensagem do cliente; "
+    "o WhatsApp só permite responder dentro desse prazo."
+)
+CODIGO_FORA_DA_JANELA = 131047
+HttpDep = Annotated[httpx.Client | None, Depends(get_whatsapp_http)]
+TEXTO_MAX = 4096
+
+
+async def _formulario(request: Request) -> dict[str, str]:
+    """Lê application/x-www-form-urlencoded sem depender do python-multipart."""
+    corpo = (await request.body()).decode("utf-8", "replace")
+    return {k: v[-1] for k, v in parse_qs(corpo, keep_blank_values=True).items()}
+
+
+Formulario = Annotated[dict[str, str], Depends(_formulario)]
+
+
+@router.post("/conversas/{conversa_id}/mensagens")
+def enviar_mensagem(
+    conversa_id: int,
+    session: SessionDep,
+    http: HttpDep,
+    form: Formulario,
+) -> JSONResponse:
+    """Atendente responde pelo painel: assume a conversa, envia pela Meta e grava."""
+    conversa = _conversa_ou_404(session, conversa_id)
+    texto = form.get("texto", "").strip()
+    if not 1 <= len(texto) <= TEXTO_MAX:
+        raise HTTPException(422, "Texto de 1 a 4096 caracteres")
+    cliente = session.get(Cliente, conversa.cliente_id)
+    if conversa.status == StatusConversa.bot:
+        handoff.transferir(conversa)  # o bot não responde por cima do atendente
+        session.commit()
+    try:
+        whatsapp = criar_whatsapp(configuracao.obter(session), http)
+        wamid = whatsapp.enviar_texto(cliente.telefone, texto)
+    except WhatsAppError as e:
+        erro = ERRO_JANELA_24H if e.codigo == CODIGO_FORA_DA_JANELA else e.mensagem
+        return JSONResponse({"ok": False, "erro": erro})
+    mensagem = Mensagem(
+        conversa_id=conversa.id,
+        direcao=Direcao.saida,
+        origem=Origem.humano,
+        texto=texto,
+        wa_message_id=wamid,
+    )
+    session.add(mensagem)
+    conversa.atualizada_em = func.now()
+    session.commit()
+    return JSONResponse({"ok": True, "id": mensagem.id})
+
+
+@router.get("/conversas/{conversa_id}/novas")
+def novas_mensagens(
+    request: Request, conversa_id: int, session: SessionDep, depois: int = 0
+) -> JSONResponse:
+    """Mensagens com id maior que `depois` (HTML pronto) e o status atual da conversa."""
+    conversa = _conversa_ou_404(session, conversa_id)
+    mensagens = session.scalars(
+        select(Mensagem)
+        .where(Mensagem.conversa_id == conversa_id, Mensagem.id > depois)
+        .order_by(Mensagem.id)
+    ).all()
+    html = templates.get_template("_mensagens.html").render(mensagens=mensagens)
+    return JSONResponse({"status": conversa.status.value, "html": html})
+
+
+@router.get("/barra", response_class=HTMLResponse)
+def barra(request: Request, session: SessionDep, ativa: int | None = None) -> HTMLResponse:
+    """Lista lateral de conversas (atualizada por polling)."""
+    return templates.TemplateResponse(
+        request, "_barra_conversas.html", {"barra": barra_lateral(session), "ativa_id": ativa}
+    )

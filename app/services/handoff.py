@@ -8,6 +8,7 @@ Transfere quando:
 O agente também transfere (ferramenta, IA não configurada, limite por hora).
 """
 import re
+from datetime import UTC, datetime
 
 from app.models import Conversa
 from app.models.conversa import StatusConversa
@@ -58,6 +59,7 @@ def registrar_resultado(conversa: Conversa, falhou: bool) -> bool:
 def transferir(conversa: Conversa) -> None:
     conversa.status = StatusConversa.humano
     conversa.falhas_seguidas = 0
+    conversa.transferida_em = datetime.now(UTC)
 
 
 def devolver_bot(conversa: Conversa) -> None:

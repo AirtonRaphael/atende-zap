@@ -1,0 +1,82 @@
+(function () {
+  "use strict";
+  var INTERVALO_CONVERSA = 4000, INTERVALO_LISTA = 10000;
+
+  // Lista lateral: atualiza a cada 10 s (sem recarregar a página).
+  var lista = document.getElementById("barra-conversas");
+  if (lista) {
+    setInterval(function () {
+      if (document.hidden) return;
+      fetch("/painel/barra?ativa=" + encodeURIComponent(lista.dataset.ativa || ""), {
+        credentials: "same-origin"
+      }).then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (html) { if (html !== null) lista.innerHTML = html; })
+        .catch(function () {});
+    }, INTERVALO_LISTA);
+  }
+
+  var conversa = document.getElementById("conversa");
+  if (!conversa) return;
+  var id = conversa.dataset.id, status = conversa.dataset.status;
+  var ultimo = parseInt(conversa.dataset.ultimo, 10) || 0;
+  var historico = document.getElementById("historico");
+  var form = document.getElementById("form-envio");
+  var campo = document.getElementById("texto");
+  var botao = document.getElementById("enviar");
+  var erro = document.getElementById("erro-envio");
+  var buscando = false;
+
+  function rolarAoFim() { historico.scrollTop = historico.scrollHeight; }
+
+  function atualizar() {
+    if (buscando) return Promise.resolve();
+    buscando = true;
+    return fetch("/painel/conversas/" + id + "/novas?depois=" + ultimo, { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (dados) {
+        if (!dados) return;
+        if (dados.status !== status) { window.location.reload(); return; }
+        if (!dados.html.trim()) return;
+        var colado = historico.scrollHeight - historico.scrollTop - historico.clientHeight < 80;
+        var vazio = document.getElementById("sem-mensagens");
+        if (vazio) vazio.remove();
+        historico.insertAdjacentHTML("beforeend", dados.html);
+        var itens = historico.querySelectorAll("li[data-id]");
+        ultimo = parseInt(itens[itens.length - 1].dataset.id, 10) || ultimo;
+        if (colado) rolarAoFim();
+      })
+      .catch(function () {})
+      .then(function () { buscando = false; });
+  }
+
+  function mostrarErro(texto) {
+    erro.textContent = texto || "";
+    erro.hidden = !texto;
+  }
+
+  function enviar() {
+    var texto = campo.value.trim();
+    if (!texto || botao.disabled) return;
+    botao.disabled = true;
+    mostrarErro("");
+    fetch(form.action, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" },
+      body: "texto=" + encodeURIComponent(texto)
+    }).then(function (r) { return r.json(); })
+      .then(function (dados) {
+        if (dados.ok) { campo.value = ""; return atualizar().then(rolarAoFim); }
+        mostrarErro(dados.erro || "Não foi possível enviar.");
+      })
+      .catch(function () { mostrarErro("Não foi possível enviar. Verifique a conexão."); })
+      .then(function () { botao.disabled = false; campo.focus(); });
+  }
+
+  form.addEventListener("submit", function (e) { e.preventDefault(); enviar(); });
+  campo.addEventListener("keydown", function (e) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); enviar(); }
+  });
+
+  rolarAoFim();
+  setInterval(function () { if (!document.hidden) atualizar(); }, INTERVALO_CONVERSA);
+})();

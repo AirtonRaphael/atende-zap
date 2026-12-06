@@ -26,3 +26,5 @@ class Conversa(Base):
     atualizada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    # quando passou para atendimento humano (None enquanto estiver no bot)
+    transferida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
