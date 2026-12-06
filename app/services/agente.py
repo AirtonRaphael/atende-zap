@@ -1,6 +1,6 @@
 """Agente LLM: monta o contexto, roda o laço de ferramentas e aplica os limites de custo.
 
-O prompt vai em duas mensagens `system`: a primeira (regras + FAQ) não muda entre
+O prompt vai em duas mensagens `system`: a primeira (regras + conhecimento) não muda entre
 mensagens, para o cache do provedor; a segunda leva a data e a hora atuais.
 """
 import logging
@@ -18,8 +18,7 @@ from app.integrations.calendario import CalendarClient
 from app.llm import LLM, Consumo, IaNaoConfiguradaError, LLMError, Mensagens
 from app.models import Conversa, Mensagem
 from app.models.mensagem import Origem
-from app.services import configuracao, faq
-from app.services.faq import FAQ_MAX_CARACTERES
+from app.services import configuracao, conhecimento
 from app.services.ferramentas import FERRAMENTAS, Contexto, executar
 
 log = logging.getLogger(__name__)
@@ -33,7 +32,7 @@ RESPOSTA_MAX_CARACTERES = 1000  # resposta cortada antes de ir ao WhatsApp
 LIMITE_RESPOSTAS_HORA = 20  # respostas do bot por conversa por hora; acima, transfere
 
 __all__ = [
-    "CARACTERES_POR_MENSAGEM", "FAQ_MAX_CARACTERES", "HISTORICO_MAX", "LIMITE_RESPOSTAS_HORA",
+    "CARACTERES_POR_MENSAGEM", "HISTORICO_MAX", "LIMITE_RESPOSTAS_HORA",
     "MAX_RODADAS", "PRAZO_TOTAL_SEG", "RESPOSTA_ERRO_LLM", "RESPOSTA_MAX_CARACTERES",
     "ResultadoAgente", "montar_mensagens", "responder",
 ]
@@ -103,11 +102,9 @@ def montar_mensagens(
     session: Session, conversa: Conversa, negocio: str, agora: datetime
 ) -> Mensagens:
     historico = _historico(session, conversa)
-    ultima_do_cliente = next(
-        (m.texto for m in reversed(historico) if m.origem == Origem.cliente), ""
-    )
+    saber = conhecimento.texto_completo(conhecimento.ler(session, conhecimento.PUBLICADO))
     sistema = PROMPT_SISTEMA.format(
-        negocio=negocio, conhecimento=faq.formatar_todos(session, ultima_do_cliente) or "(vazio)"
+        negocio=negocio, conhecimento=saber or "(nenhuma informação cadastrada)"
     )
     local = agora.astimezone(ZoneInfo(settings.agenda_fuso))
     momento = PROMPT_AGORA.format(

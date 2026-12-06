@@ -2,7 +2,7 @@ import pytest
 
 from app.core.config import settings
 
-ROTAS = [("get", "/faq"), ("get", "/conversas"), ("get", "/agendamentos")]
+ROTAS = [("get", "/conversas"), ("get", "/agendamentos")]
 
 
 @pytest.fixture()

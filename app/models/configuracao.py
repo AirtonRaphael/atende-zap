@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, String, Text, func
+from sqlalchemy import Boolean, DateTime, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -23,6 +23,8 @@ class Configuracao(Base):
     llm_provedor: Mapped[str] = mapped_column(String(20), default="")  # "" = IA não configurada
     llm_modelo: Mapped[str] = mapped_column(String(80), default="")
     llm_chave_cifrada: Mapped[str] = mapped_column(Text, default="")
+    informacoes_texto: Mapped[str] = mapped_column(Text, default="")
+    arvore_editada: Mapped[bool] = mapped_column(Boolean, default=False)
     atualizada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

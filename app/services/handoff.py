@@ -11,7 +11,7 @@ import re
 
 from app.models import Conversa
 from app.models.conversa import StatusConversa
-from app.services.faq import normalizar
+from app.services.conhecimento import normalizar
 
 LIMITE_FALHAS = 2
 

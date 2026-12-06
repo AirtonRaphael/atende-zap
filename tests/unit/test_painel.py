@@ -1,7 +1,7 @@
 import pytest
 
 from app.core.config import settings
-from app.seed import seed_faq
+from tests.unit.demo_conhecimento import publicar_demo
 
 AUTH = ("admin", "segredo-teste")
 TEL = "5511999990000"
@@ -11,7 +11,7 @@ TEL = "5511999990000"
 def config_painel(monkeypatch, session):
     monkeypatch.setattr(settings, "painel_usuario", AUTH[0])
     monkeypatch.setattr(settings, "painel_senha", AUTH[1])
-    seed_faq(session)
+    publicar_demo(session)
 
 
 def _msg(client, wa_id, texto, telefone=TEL, nome=None):

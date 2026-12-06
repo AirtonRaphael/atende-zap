@@ -2,7 +2,6 @@ import json
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
 
 from app.core.config import settings
 from app.integrations.calendario import FakeCalendar
@@ -14,12 +13,13 @@ from app.llm import (
     LLMError,
     RespostaLLM,
 )
-from app.models import Cliente, Conversa, Faq, Mensagem
+from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Direcao, Origem
-from app.seed import seed_faq
-from app.services import agente
+from app.services import agente, conhecimento
 from app.services.agente import RESPOSTA_ERRO_LLM, montar_mensagens, responder
+from app.services.conhecimento import PUBLICADO, RASCUNHO, No
+from tests.unit.demo_conhecimento import publicar_demo
 
 TEL = "5511999990000"
 AGORA = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)  # quarta, 12:00 em Brasília
@@ -72,7 +72,7 @@ def _responder(session, llm, conv, cal=None):
 
 
 def test_prompt_em_duas_partes(session, conversa):
-    seed_faq(session)
+    publicar_demo(session)
     _msg(session, conversa, "oi")
     msgs = montar_mensagens(session, conversa, "Pizzaria X", AGORA)
     assert [m["role"] for m in msgs[:2]] == ["system", "system"]
@@ -90,20 +90,30 @@ def test_prompt_em_duas_partes(session, conversa):
     assert outra[1]["content"] == "Agora é quinta-feira, 10/12/2026, 18:00 (horário de Brasília)."
 
 
-def test_prompt_tem_faq_inteiro_e_historico_em_ordem(session, conversa):
-    seed_faq(session)
+def test_prompt_tem_conhecimento_publicado_e_historico_em_ordem(session, conversa):
+    publicar_demo(session)
     _msg(session, conversa, "oi")
     _msg(session, conversa, "Olá! Como posso ajudar?", Origem.bot)
     _msg(session, conversa, "aceita pix?")
     msgs = montar_mensagens(session, conversa, "Pizzaria X", AGORA)
     estavel = msgs[0]["content"]
-    for faq in session.scalars(select(Faq)):
-        assert f"P: {faq.pergunta}\nR: {faq.resposta}" in estavel
+    assert conhecimento.texto_completo(conhecimento.ler(session, PUBLICADO)) in estavel
     assert msgs[2:] == [
         {"role": "user", "content": "oi"},
         {"role": "assistant", "content": "Olá! Como posso ajudar?"},
         {"role": "user", "content": "aceita pix?"},
     ]
+
+
+def test_agente_le_publicado(session, conversa):
+    conhecimento.substituir(session, RASCUNHO, [No("Só rascunho", "segredo")])
+    _msg(session, conversa, "oi")
+    vazio = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert vazio.endswith("(nenhuma informação cadastrada)")
+    conhecimento.substituir(session, PUBLICADO, [No("Preços", "Corte R$ 50")])
+    estavel = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert "Preços\n  Corte R$ 50" in estavel
+    assert "segredo" not in estavel
 
 
 def test_historico_limitado_a_10(session, conversa):
@@ -131,20 +141,6 @@ def test_historico_nao_mistura_conversas(session, conversa):
     _msg(session, conversa, "oi")
     msgs = montar_mensagens(session, conversa, "X", AGORA)
     assert [m["content"] for m in msgs[2:]] == ["oi"]
-
-
-def test_faq_grande_usa_so_os_mais_relevantes(session, conversa):
-    for i in range(30):
-        session.add(
-            Faq(pergunta=f"Pergunta {i}?", resposta="x" * 600, palavras_chave=f"chave{i}")
-        )
-    session.add(Faq(pergunta="Aceita pix?", resposta="Sim, aceitamos pix.", palavras_chave="pix"))
-    session.flush()
-    _msg(session, conversa, "vocês aceitam pix?")
-    estavel = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
-    assert "Sim, aceitamos pix." in estavel
-    assert estavel.count("P: ") == 10
-    assert len(estavel) < agente.FAQ_MAX_CARACTERES + 2000
 
 
 # --- laço -----------------------------------------------------------------
