@@ -20,6 +20,9 @@ class Configuracao(Base):
     whatsapp_verify_token: Mapped[str] = mapped_column(String(64), default="")
     whatsapp_token_cifrado: Mapped[str] = mapped_column(Text, default="")
     whatsapp_app_secret_cifrado: Mapped[str] = mapped_column(Text, default="")
+    llm_provedor: Mapped[str] = mapped_column(String(20), default="")  # "" = IA não configurada
+    llm_modelo: Mapped[str] = mapped_column(String(80), default="")
+    llm_chave_cifrada: Mapped[str] = mapped_column(Text, default="")
     atualizada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

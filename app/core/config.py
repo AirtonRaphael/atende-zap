@@ -9,17 +9,10 @@ class Settings(BaseSettings):
     # Chave que o n8n manda em X-API-Key. Vazia = API aberta (só para dev local).
     api_token: str = ""
 
-    llm_provider: str = "ollama"  # ollama | groq | fake
+    # A IA é do assinante (provedor, modelo e chave em Painel > Configurações); aqui só limites.
     llm_temperature: float = 0.2
     llm_max_tokens: int = 300
     llm_timeout: float = 30.0
-
-    ollama_url: str = "http://localhost:11434"
-    ollama_model: str = "qwen2.5:3b"
-
-    groq_api_key: str = ""
-    groq_url: str = "https://api.groq.com/openai/v1"
-    groq_model: str = "llama-3.1-8b-instant"
 
     # Agenda: google | outlook | fake
     calendar_provider: str = "fake"

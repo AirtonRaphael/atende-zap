@@ -7,6 +7,7 @@ from app.services.configuracao import (
     Alteracao,
     app_secret,
     atualizar,
+    llm_chave,
     mascarar,
     obter,
     token,
@@ -100,3 +101,29 @@ def test_obter_corrida_na_criacao_relê_a_linha(session, monkeypatch):
     monkeypatch.setattr(session, "commit", commit_falso)
     cfg = obter(session)
     assert cfg.id == 1 and cfg.negocio_nome == "Outra"
+
+
+def test_ia_do_assinante_chave_cifrada_e_mascarada(session):
+    atualizar(
+        session,
+        Alteracao(
+            llm_provedor=" anthropic ", llm_modelo=" claude-haiku-5-5 ", llm_chave="sk-ant-abcd1234"
+        ),
+    )
+    cfg = obter(session)
+    assert cfg.llm_provedor == "anthropic" and cfg.llm_modelo == "claude-haiku-5-5"
+    assert "sk-ant-abcd1234" not in cfg.llm_chave_cifrada
+    assert llm_chave(cfg) == "sk-ant-abcd1234"
+    assert mascarar(cfg.llm_chave_cifrada) == "…1234"
+
+
+def test_salvar_ia_sem_chave_mantem_a_atual(session):
+    atualizar(session, Alteracao(llm_provedor="openai", llm_modelo="m", llm_chave="sk-1111"))
+    atualizar(session, Alteracao(llm_modelo="m2", llm_chave=""))
+    atualizar(session, Alteracao(llm_chave=None))
+    cfg = obter(session)
+    assert llm_chave(cfg) == "sk-1111" and cfg.llm_modelo == "m2"
+
+
+def test_llm_chave_vazia_sem_chave_cadastrada(session):
+    assert llm_chave(obter(session)) == ""

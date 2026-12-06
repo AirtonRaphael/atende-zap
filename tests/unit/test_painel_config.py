@@ -4,8 +4,9 @@ from cryptography.fernet import Fernet
 
 from app.api.deps import get_whatsapp_http
 from app.core.config import settings
+from app.llm import LLMError
 from app.main import app as fastapi_app
-from app.services.configuracao import Alteracao, atualizar, obter, token
+from app.services.configuracao import Alteracao, atualizar, llm_chave, obter, token
 
 AUTH = ("admin", "segredo-teste")
 URL = "/painel/configuracoes"
@@ -41,6 +42,7 @@ def _configurar(session):
         ("post", URL),
         ("post", URL + "/testar"),
         ("post", URL + "/ativar"),
+        ("post", URL + "/testar-ia"),
     ],
 )
 def test_pagina_exige_login(client, metodo, rota):
@@ -200,7 +202,10 @@ def test_post_com_origin_de_outro_site_da_403(client, session):
     assert r.status_code == 403
     session.expire_all()
     assert obter(session).negocio_nome != "Hack"
-    for rota in (URL + "/testar", URL + "/ativar", "/painel/conversas/1/devolver-bot"):
+    rotas = (
+        URL + "/testar", URL + "/ativar", URL + "/testar-ia", "/painel/conversas/1/devolver-bot"
+    )
+    for rota in rotas:
         r = client.post(rota, auth=AUTH, headers={"Origin": "https://evil.example"})
         assert r.status_code == 403, rota
 
@@ -308,3 +313,128 @@ def test_segredo_ilegivel_mostra_banner(client, session, monkeypatch):
 
 def test_sem_segredo_nao_mostra_banner_de_ilegivel(client):
     assert "Token/segredo ilegível" not in client.get(URL, auth=AUTH).text
+
+
+# ---- IA do assinante ----
+
+def _ia(session, **kw):
+    base = {
+        "llm_provedor": "anthropic",
+        "llm_modelo": "claude-haiku-5-5",
+        "llm_chave": "sk-ant-segredo9876",
+    }
+    atualizar(session, Alteracao(**{**base, **kw}))
+
+
+def test_salvar_ia_cifra_chave_e_nao_mostra_no_html(client, session):
+    r = client.post(
+        URL,
+        data={
+            "negocio_nome": "Loja",
+            "llm_provedor": "anthropic",
+            "llm_modelo": "claude-haiku-5-5",
+            "llm_chave": "sk-ant-segredo9876",
+        },
+        auth=AUTH,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    session.expire_all()
+    cfg = obter(session)
+    assert cfg.llm_provedor == "anthropic" and cfg.llm_modelo == "claude-haiku-5-5"
+    assert "sk-ant-segredo9876" not in cfg.llm_chave_cifrada
+    assert llm_chave(cfg) == "sk-ant-segredo9876"
+    html = client.get(URL, auth=AUTH).text
+    assert "…9876" in html and "sk-ant-segredo9876" not in html
+    assert 'value="claude-haiku-5-5"' in html
+    assert "<option value=\"anthropic\" selected" in html
+
+
+def test_salvar_ia_sem_chave_mantem_a_atual(client, session):
+    _ia(session)
+    r = client.post(
+        URL,
+        data={"negocio_nome": "Loja", "llm_provedor": "anthropic", "llm_modelo": "outro",
+              "llm_chave": ""},
+        auth=AUTH,
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    session.expire_all()
+    cfg = obter(session)
+    assert llm_chave(cfg) == "sk-ant-segredo9876" and cfg.llm_modelo == "outro"
+
+
+@pytest.mark.parametrize(
+    "campos",
+    [
+        {"llm_provedor": "deepseek", "llm_modelo": "m"},
+        {"llm_provedor": "openai", "llm_modelo": ""},
+        {"llm_provedor": "openai", "llm_modelo": "modelo com espaço"},
+        {"llm_provedor": "openai", "llm_modelo": "m;drop"},
+        {"llm_provedor": "openai", "llm_modelo": "m" * 81},
+    ],
+)
+def test_ia_invalida_da_erro_e_nao_grava(client, session, campos):
+    atualizar(session, Alteracao(negocio_nome="Antigo"))
+    r = client.post(
+        URL, data={"negocio_nome": "Novo", "llm_chave": "sk-nao-grava", **campos}, auth=AUTH
+    )
+    assert r.status_code == 200 and 'role="alert"' in r.text
+    assert "sk-nao-grava" not in r.text
+    session.expire_all()
+    cfg = obter(session)
+    assert cfg.negocio_nome == "Antigo" and not cfg.llm_provedor and not cfg.llm_chave_cifrada
+
+
+def test_ia_vazia_e_modelo_valido_passam(client):
+    r = client.post(URL, data={"negocio_nome": "L", "llm_provedor": "", "llm_modelo": ""},
+                    auth=AUTH, follow_redirects=False)
+    assert r.status_code == 303
+    r = client.post(URL, data={"negocio_nome": "L", "llm_provedor": "groq",
+                               "llm_modelo": "llama-3.1-8b-instant"},
+                    auth=AUTH, follow_redirects=False)
+    assert r.status_code == 303
+    r = client.post(URL, data={"negocio_nome": "L", "llm_provedor": "openai",
+                               "llm_modelo": "ft:gpt-4o:org/x_1.2"},
+                    auth=AUTH, follow_redirects=False)
+    assert r.status_code == 303
+
+
+def test_pagina_tem_secao_ia_com_ajuda(client):
+    html = client.get(URL, auth=AUTH).text
+    assert "Inteligência artificial" in html
+    for rotulo in ("OpenAI", "Anthropic (Claude)", "Google Gemini", "Groq"):
+        assert rotulo in html
+    for trecho in ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+                   "platform.openai.com", "console.anthropic.com", "aistudio.google.com",
+                   "console.groq.com", "Testar IA"):
+        assert trecho in html
+
+
+def test_testar_ia_ok(client, session, fake_llm):
+    _ia(session)
+    r = client.post(URL + "/testar-ia", auth=AUTH)
+    assert r.status_code == 200 and "IA respondendo (modelo claude-haiku-5-5)" in r.text
+    assert len(fake_llm.chamadas) == 1
+    assert "sk-ant-segredo9876" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("erro", "esperado"),
+    [
+        ("anthropic: HTTP 401", "Chave de API inválida"),
+        ("openai: HTTP 403", "Chave de API inválida"),
+        ("openai: HTTP 404", "Modelo não encontrado"),
+        ("groq: HTTP 429", "Limite ou créditos do provedor esgotados"),
+        ("gemini: HTTP 500", "Erro do provedor (500)"),
+        ("openai: timeout", "Erro do provedor"),
+        ("IA não configurada", "IA não configurada"),
+    ],
+)
+def test_testar_ia_erro_em_portugues_sem_ecoar_chave(client, session, fake_llm, erro, esperado):
+    _ia(session)
+    fake_llm.__init__([LLMError(erro + " sk-ant-segredo9876")])
+    r = client.post(URL + "/testar-ia", auth=AUTH)
+    assert r.status_code == 200 and esperado in r.text
+    assert "sk-ant-segredo9876" not in r.text and "IA respondendo" not in r.text

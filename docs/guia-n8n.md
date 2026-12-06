@@ -142,14 +142,9 @@ docker compose exec api python -m app.seed
 
 Confira: `curl localhost:8000/faq` deve listar 7 perguntas.
 
-**4.3 Baixar o modelo do Ollama** (uns 2 GB, demora na primeira vez):
-
-```bash
-docker compose exec ollama ollama pull qwen2.5:3b
-```
-
-Sem isso, o LLM falha e o bot responde "Tive um problema para responder agora".
-Se a máquina sofrer, troque no `.env` para `LLM_PROVIDER=fake` (resposta fixa, só para testar o fluxo).
+**4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > Inteligência artificial,
+escolha o provedor, informe o modelo e cole a chave de API; salve e clique em **Testar IA**.
+Sem isso, o bot responde "Tive um problema para responder agora".
 
 **4.4 Conferir o `.env`** (só infraestrutura). Preencha:
 
@@ -360,7 +355,7 @@ A execução deve ficar verde até **API enviar resposta**.
 | API /mensagens dá 500 | Tabelas não criadas | Passo 4.1 |
 | **API enviar resposta** dá 502 | A Meta recusou o envio (token vencido ou inválido, número fora da lista) | Veja o `erro` na saída do nó; atualize o token em Painel > Configurações |
 | 502 com erro **130497** da Meta | O número de teste dos EUA não pode mandar mensagem para números brasileiros | Use um número de teste brasileiro (ou um número real próprio da Meta) |
-| Bot responde "Tive um problema" | Ollama sem modelo | Passo 4.3, ou `LLM_PROVIDER=fake` |
+| Bot responde "Tive um problema" | IA não configurada ou chave inválida | Passo 4.3 (botão **Testar IA**) |
 
 Logs ao vivo de cada serviço:
 

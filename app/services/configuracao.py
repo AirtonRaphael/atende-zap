@@ -19,6 +19,9 @@ class Alteracao:
     whatsapp_waba_id: str | None = None
     whatsapp_token: str | None = None
     whatsapp_app_secret: str | None = None
+    llm_provedor: str | None = None
+    llm_modelo: str | None = None
+    llm_chave: str | None = None
 
 
 def obter(session: Session) -> Configuracao:
@@ -45,6 +48,8 @@ def atualizar(session: Session, alt: Alteracao) -> Configuracao:
         "atendente_telefone",
         "whatsapp_phone_number_id",
         "whatsapp_waba_id",
+        "llm_provedor",
+        "llm_modelo",
     ):
         valor = getattr(alt, campo)
         if valor is not None:
@@ -54,6 +59,8 @@ def atualizar(session: Session, alt: Alteracao) -> Configuracao:
             cfg.whatsapp_token_cifrado = cifrar(alt.whatsapp_token.strip())
         if alt.whatsapp_app_secret and alt.whatsapp_app_secret.strip():
             cfg.whatsapp_app_secret_cifrado = cifrar(alt.whatsapp_app_secret.strip())
+        if alt.llm_chave and alt.llm_chave.strip():
+            cfg.llm_chave_cifrada = cifrar(alt.llm_chave.strip())
     except ChaveAusente:
         session.rollback()  # não deixa os campos não secretos pela metade
         raise
@@ -69,6 +76,10 @@ def app_secret(cfg: Configuracao) -> str:
     return (
         decifrar(cfg.whatsapp_app_secret_cifrado) if cfg.whatsapp_app_secret_cifrado else ""
     )
+
+
+def llm_chave(cfg: Configuracao) -> str:
+    return decifrar(cfg.llm_chave_cifrada) if cfg.llm_chave_cifrada else ""
 
 
 def mascarar(segredo_cifrado: str) -> str:

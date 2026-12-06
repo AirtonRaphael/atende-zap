@@ -3,20 +3,28 @@ from functools import lru_cache
 from typing import Annotated
 
 import httpx
-from fastapi import Header, HTTPException, status
+from fastapi import Depends, Header, HTTPException, status
+from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.cripto import ChaveAusente, SegredoIlegivel
+from app.db.session import get_session
 from app.integrations.calendario import CalendarClient, criar_calendario
 from app.integrations.whatsapp import WhatsAppClient, WhatsAppError
-from app.llm import LLM, criar_llm
+from app.llm import LLM, IaNaoConfigurada, LLMError, Provedor, criar_llm_provedor
 from app.models.configuracao import Configuracao
 from app.services import configuracao
 
 
-@lru_cache
-def get_llm() -> LLM:
-    return criar_llm()
+def get_llm(session: Annotated[Session, Depends(get_session)]) -> LLM:
+    """LLM do assinante, montado a cada requisição (a chave pode mudar a qualquer momento)."""
+    cfg = configuracao.obter(session)
+    try:
+        return criar_llm_provedor(
+            Provedor(cfg.llm_provedor), configuracao.llm_chave(cfg), cfg.llm_modelo
+        )
+    except (ValueError, LLMError, SegredoIlegivel, ChaveAusente):
+        return IaNaoConfigurada()
 
 
 @lru_cache

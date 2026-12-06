@@ -1,4 +1,4 @@
-"""Adapters HTTP: Ollama (local) e provedores com API compatível com OpenAI."""
+"""Adapter HTTP dos provedores com API compatível com OpenAI."""
 import json
 from typing import Any
 
@@ -70,53 +70,6 @@ def _resposta(mensagem: object, provedor: str, consumo: Consumo | None = None) -
     return RespostaLLM(texto, chamadas, mensagem, consumo or Consumo())
 
 
-class OllamaLLM:
-    nome = "ollama"
-
-    def __init__(
-        self,
-        url: str,
-        modelo: str,
-        temperatura: float = 0.2,
-        max_tokens: int = 300,
-        timeout: float = 30.0,
-        client: httpx.Client | None = None,
-    ) -> None:
-        self.modelo = modelo
-        self.temperatura = temperatura
-        self.max_tokens = max_tokens
-        self._client = client or httpx.Client(base_url=url, timeout=timeout)
-
-    def _payload(self, mensagens: Mensagens) -> dict:
-        return {
-            "model": self.modelo,
-            "messages": mensagens,
-            "stream": False,
-            "options": {"temperature": self.temperatura, "num_predict": self.max_tokens},
-        }
-
-    def conversar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]]) -> RespostaLLM:
-        dados = _post(
-            self._client,
-            "/api/chat",
-            {**self._payload(mensagens), "tools": ferramentas},
-            self.nome,
-        )
-        try:
-            mensagem = dados["message"]
-        except (KeyError, TypeError) as e:
-            raise LLMError("ollama: formato inesperado") from e
-        return _resposta(mensagem, self.nome)
-
-    def responder(self, mensagens: Mensagens) -> str:
-        dados = _post(self._client, "/api/chat", self._payload(mensagens), self.nome)
-        try:
-            conteudo = dados["message"]["content"]
-        except (KeyError, TypeError) as e:
-            raise LLMError("ollama: formato inesperado") from e
-        return _texto(conteudo, self.nome)
-
-
 class OpenAICompativelLLM:
     """Provedores com API /chat/completions no formato OpenAI (OpenAI, Gemini, Groq)."""
 
@@ -140,6 +93,13 @@ class OpenAICompativelLLM:
         )
 
     def _payload(self, mensagens: Mensagens) -> dict:
+        if self.nome == Provedor.openai:
+            # modelos de raciocínio da OpenAI rejeitam max_tokens e temperature
+            return {
+                "model": self.modelo,
+                "messages": mensagens,
+                "max_completion_tokens": self.max_tokens,
+            }
         return {
             "model": self.modelo,
             "messages": mensagens,

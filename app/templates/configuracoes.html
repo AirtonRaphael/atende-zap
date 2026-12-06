@@ -51,16 +51,43 @@ no app que você criou para o WhatsApp.</p>
       <b>Onde:</b> seu app &gt; Configurações do app &gt; Básico &gt; "Chave secreta do aplicativo" &gt; Mostrar.<br>
       Deixe vazio para manter a atual.</small>
   </label>
+
+  <h2>Inteligência artificial</h2>
+  <label>Provedor
+    <select name="llm_provedor">
+      <option value="">Nenhum (IA desligada)</option>
+      {% set atual = form.llm_provedor if 'llm_provedor' in form else cfg.llm_provedor %}
+      {% for valor, rotulo in provedores %}
+      <option value="{{ valor.value }}"{% if atual == valor.value %} selected{% endif %}>{{ rotulo }}</option>
+      {% endfor %}
+    </select>
+    <small>Empresa de IA que vai responder seus clientes. Você usa a sua conta nela.</small>
+  </label>
+  <label>Modelo
+    <input name="llm_modelo" value="{{ form.llm_modelo if 'llm_modelo' in form else (cfg.llm_modelo or '') }}" maxlength="80" placeholder="claude-haiku-5-5">
+    <small>Nome do modelo de IA. Anthropic: <code>claude-opus-5-5</code>, <code>claude-sonnet-5-5</code> ou <code>claude-haiku-5-5</code>.
+      Outros provedores: o nome do modelo como aparece na documentação do provedor.</small>
+  </label>
+  <label>Chave de API
+    <input type="password" name="llm_chave" autocomplete="off"
+           placeholder="{{ mascara_llm or 'não configurada' }}">
+    <small>A "senha" que autoriza usar a IA na sua conta. O custo de uso é cobrado pelo provedor, na sua conta.<br>
+      <b>Onde gerar:</b> OpenAI: platform.openai.com &gt; API keys · Anthropic: console.anthropic.com &gt; API Keys ·
+      Gemini: aistudio.google.com &gt; Get API key · Groq: console.groq.com &gt; API Keys.<br>
+      Deixe vazio para manter a atual.</small>
+  </label>
   <button type="submit">Salvar</button>
 </form>
 
 <section class="cartao">
   <h2>Testar</h2>
   <p class="nota"><b>Testar conexão</b> confere o token e o ID do número na Meta.
-    <b>Ativar recebimento</b> liga a conta (WABA) a este app para a Meta mandar as mensagens; faça uma vez, depois de salvar.</p>
+    <b>Ativar recebimento</b> liga a conta (WABA) a este app para a Meta mandar as mensagens; faça uma vez, depois de salvar.
+    <b>Testar IA</b> manda uma mensagem curta ao provedor com a chave salva.</p>
   <div class="acoes">
     <form method="post" action="/painel/configuracoes/testar"><button type="submit">Testar conexão</button></form>
     <form method="post" action="/painel/configuracoes/ativar"><button type="submit">Ativar recebimento</button></form>
+    <form method="post" action="/painel/configuracoes/testar-ia"><button type="submit">Testar IA</button></form>
   </div>
 </section>
 

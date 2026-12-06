@@ -4,6 +4,7 @@ from typing import Any
 
 import anthropic
 
+from app.core.config import settings
 from app.llm.base import ChamadaFerramenta, Consumo, LLMError, Mensagens, RespostaLLM
 
 _FALLBACK_BETA = "server-side-fallback-2026-07-01"
@@ -116,7 +117,9 @@ class AnthropicLLM:
             raise LLMError("anthropic: chave não configurada")
         self.modelo = modelo
         self.max_tokens = max_tokens
-        self._client = client or anthropic.Anthropic(api_key=api_key)
+        self._client = client or anthropic.Anthropic(
+            api_key=api_key, timeout=settings.llm_timeout, max_retries=1
+        )
 
     def _chamar(self, mensagens: Mensagens, ferramentas: list[dict[str, Any]] | None):
         system, msgs = _converter(mensagens)

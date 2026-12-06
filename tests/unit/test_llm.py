@@ -3,16 +3,12 @@ import json
 import httpx
 import pytest
 
-from app.core.config import Settings
 from app.llm import (
     ChamadaFerramenta,
     FakeLLM,
-    FallbackLLM,
     GroqLLM,
     LLMError,
-    OllamaLLM,
     RespostaLLM,
-    criar_llm,
 )
 
 MSGS = [{"role": "system", "content": "regras"}, {"role": "user", "content": "oi"}]
@@ -24,55 +20,6 @@ def _client(handler, base_url="http://llm") -> httpx.Client:
 
 def _json(dados, status=200):
     return lambda req: httpx.Response(status, json=dados)
-
-
-# Ollama
-def test_ollama_monta_payload_e_le_resposta():
-    vistos = {}
-
-    def handler(req: httpx.Request) -> httpx.Response:
-        vistos["path"] = req.url.path
-        vistos["body"] = json.loads(req.content)
-        return httpx.Response(200, json={"message": {"role": "assistant", "content": " Olá! "}})
-
-    llm = OllamaLLM("http://llm", "qwen", temperatura=0.1, max_tokens=50, client=_client(handler))
-    assert llm.responder(MSGS) == "Olá!"
-    assert vistos["path"] == "/api/chat"
-    assert vistos["body"] == {
-        "model": "qwen", "messages": MSGS, "stream": False,
-        "options": {"temperature": 0.1, "num_predict": 50},
-    }
-
-
-@pytest.mark.parametrize(
-    ("handler", "trecho"),
-    [
-        (_json({"erro": "x"}, 500), "HTTP 500"),
-        (_json({"sem": "message"}), "formato inesperado"),
-        (_json({"message": {"content": "   "}}), "resposta vazia"),
-        (lambda r: httpx.Response(200, content=b"nao e json"), "JSONDecodeError"),
-    ],
-)
-def test_ollama_erros_viram_llmerror(handler, trecho):
-    llm = OllamaLLM("http://llm", "qwen", client=_client(handler))
-    with pytest.raises(LLMError, match=trecho):
-        llm.responder(MSGS)
-
-
-def test_ollama_timeout():
-    def handler(req):
-        raise httpx.ReadTimeout("lento", request=req)
-
-    with pytest.raises(LLMError, match="timeout"):
-        OllamaLLM("http://llm", "qwen", client=_client(handler)).responder(MSGS)
-
-
-def test_ollama_sem_conexao():
-    def handler(req):
-        raise httpx.ConnectError("recusada", request=req)
-
-    with pytest.raises(LLMError, match="ConnectError"):
-        OllamaLLM("http://llm", "qwen", client=_client(handler)).responder(MSGS)
 
 
 # Groq
@@ -120,47 +67,6 @@ def test_fake_fila_padrao_e_chamadas():
         fake.responder(MSGS)
     assert fake.responder(MSGS) == "sempre"
     assert len(fake.chamadas) == 3 and fake.chamadas[0] == MSGS
-
-
-# Fallback
-def test_fallback_usa_segundo_quando_primeiro_falha():
-    primeiro, segundo = FakeLLM([LLMError("off")]), FakeLLM(["do groq"])
-    assert FallbackLLM([primeiro, segundo]).responder(MSGS) == "do groq"
-
-
-def test_fallback_nao_chama_segundo_se_primeiro_responde():
-    segundo = FakeLLM()
-    assert FallbackLLM([FakeLLM(["local"]), segundo]).responder(MSGS) == "local"
-    assert segundo.chamadas == []
-
-
-def test_fallback_todos_falham():
-    llm = FallbackLLM([FakeLLM([LLMError("a")]), FakeLLM([LLMError("b")])])
-    with pytest.raises(LLMError, match="a; b"):
-        llm.responder(MSGS)
-
-
-def test_fallback_vazio():
-    with pytest.raises(ValueError):
-        FallbackLLM([])
-
-
-# Fábrica
-def _cfg(**kw) -> Settings:
-    return Settings(_env_file=None, **kw)
-
-
-def test_criar_llm_por_provedor():
-    assert isinstance(criar_llm(_cfg(llm_provider="fake")), FakeLLM)
-    assert isinstance(criar_llm(_cfg(llm_provider="ollama", groq_api_key="")), OllamaLLM)
-    assert isinstance(criar_llm(_cfg(llm_provider="groq", groq_api_key="k")), GroqLLM)
-    combo = criar_llm(_cfg(llm_provider="ollama", groq_api_key="k"))
-    assert isinstance(combo, FallbackLLM) and combo.nome == "ollama+groq"
-
-
-def test_criar_llm_invalido():
-    with pytest.raises(ValueError, match="inválido"):
-        criar_llm(_cfg(llm_provider="gpt"))
 
 
 # Ferramentas
@@ -211,20 +117,6 @@ def test_groq_conversar_sem_texto_e_sem_chamada_vira_llmerror():
     llm = GroqLLM("k", "m", client=_client(_json({"choices": [{"message": {"content": ""}}]})))
     with pytest.raises(LLMError, match="vazia"):
         llm.conversar(MSGS, FERRAMENTAS)
-
-
-def test_ollama_conversar_le_tool_calls_com_argumentos_dict():
-    msg = {"role": "assistant", "content": "", "tool_calls": [
-        {"function": {"name": "consultar_horarios", "arguments": {"data": "2026-12-10"}}}]}
-    llm = OllamaLLM("http://llm", "q", client=_client(_json({"message": msg})))
-    r = llm.conversar(MSGS, FERRAMENTAS)
-    assert r.chamadas == [ChamadaFerramenta("call_0", "consultar_horarios", {"data": "2026-12-10"})]
-
-
-def test_fallback_conversar_tenta_o_proximo():
-    a = FakeLLM([LLMError("a caiu")])
-    b = FakeLLM(["oi"])
-    assert FallbackLLM([a, b]).conversar(MSGS, FERRAMENTAS).texto == "oi"
 
 
 def test_fake_conversar_aceita_str_resposta_e_excecao():
@@ -291,3 +183,48 @@ def test_criar_llm_provedor():
             criar_llm_provedor(prov, "", "m")
         with pytest.raises(LLMError, match="IA não configurada"):
             criar_llm_provedor(prov, "k", "")
+
+
+def test_openai_usa_max_completion_tokens_e_nao_manda_temperature():
+    from app.llm import OpenAICompativelLLM
+
+    vistos = []
+
+    def handler(req):
+        vistos.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "oi"}}]})
+
+    llm = OpenAICompativelLLM("openai", "k", "gpt-x", "http://llm", max_tokens=77,
+                              client=_client(handler))
+    llm.responder(MSGS)
+    llm.conversar(MSGS, FERRAMENTAS)
+    for corpo in vistos:
+        assert corpo["max_completion_tokens"] == 77
+        assert "max_tokens" not in corpo and "temperature" not in corpo
+
+
+@pytest.mark.parametrize("nome", ["gemini", "groq"])
+def test_gemini_e_groq_mantem_max_tokens_e_temperature(nome):
+    from app.llm import OpenAICompativelLLM
+
+    vistos = []
+
+    def handler(req):
+        vistos.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"content": "oi"}}]})
+
+    OpenAICompativelLLM(nome, "k", "m", "http://llm", 0.3, 55, client=_client(handler)).responder(
+        MSGS
+    )
+    assert vistos[0]["max_tokens"] == 55 and vistos[0]["temperature"] == 0.3
+    assert "max_completion_tokens" not in vistos[0]
+
+
+def test_anthropic_client_tem_timeout_curto_e_uma_tentativa(monkeypatch):
+    from app.core.config import settings
+    from app.llm import AnthropicLLM
+
+    monkeypatch.setattr(settings, "llm_timeout", 12.0)
+    llm = AnthropicLLM("k", "claude-haiku-5-5")
+    assert llm._client.timeout == 12.0
+    assert llm._client.max_retries == 1

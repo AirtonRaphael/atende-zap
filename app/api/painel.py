@@ -13,11 +13,12 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import criar_whatsapp, get_whatsapp_http
+from app.api.deps import criar_whatsapp, get_llm, get_whatsapp_http
 from app.core.config import settings
 from app.core.cripto import ChaveAusente
 from app.db.session import get_session
 from app.integrations.whatsapp import WhatsAppError
+from app.llm import LLM, LLMError, Provedor
 from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.services import configuracao, handoff
@@ -153,7 +154,18 @@ _CAMPOS = (
     "whatsapp_waba_id",
     "whatsapp_token",
     "whatsapp_app_secret",
+    "llm_provedor",
+    "llm_modelo",
+    "llm_chave",
 )
+_SEGREDOS = ("whatsapp_token", "whatsapp_app_secret", "llm_chave")
+_PROVEDORES = (
+    (Provedor.openai, "OpenAI"),
+    (Provedor.anthropic, "Anthropic (Claude)"),
+    (Provedor.gemini, "Google Gemini"),
+    (Provedor.groq, "Groq"),
+)
+_MODELO_VALIDO = re.compile(r"[A-Za-z0-9._:/-]+")
 
 
 async def _formulario(request: Request) -> dict[str, str]:
@@ -163,7 +175,9 @@ async def _formulario(request: Request) -> dict[str, str]:
 
 
 def _segredo_ilegivel(cfg) -> bool:
-    for cifrado in (cfg.whatsapp_token_cifrado, cfg.whatsapp_app_secret_cifrado):
+    for cifrado in (
+        cfg.whatsapp_token_cifrado, cfg.whatsapp_app_secret_cifrado, cfg.llm_chave_cifrada
+    ):
         if cifrado and configuracao.mascarar(cifrado) == "ilegível":
             return True
     return False
@@ -192,6 +206,14 @@ def _validar(form: dict[str, str]) -> str | None:
         valor = campo(chave)
         if valor and not (_SO_DIGITOS.fullmatch(valor) and valor.isascii() and len(valor) <= 40):
             return f"{rotulo}: use só números (até 40 dígitos). Não cole o token aqui."
+    provedor = campo("llm_provedor")
+    if provedor and provedor not in {p.value for p in Provedor}:
+        return "Provedor de IA inválido: escolha uma das opções da lista."
+    modelo = campo("llm_modelo")
+    if provedor and modelo is not None and not modelo:
+        return "Informe o modelo de IA (ex.: claude-haiku-5-5)."
+    if modelo and not (len(modelo) <= 80 and _MODELO_VALIDO.fullmatch(modelo)):
+        return "Modelo de IA: até 80 caracteres, só letras, números e . _ : / -"
     return None
 
 
@@ -216,6 +238,8 @@ def _pagina_config(
             "cfg": cfg,
             "mascara_token": configuracao.mascarar(cfg.whatsapp_token_cifrado),
             "mascara_secret": configuracao.mascarar(cfg.whatsapp_app_secret_cifrado),
+            "mascara_llm": configuracao.mascarar(cfg.llm_chave_cifrada),
+            "provedores": _PROVEDORES,
             "webhook_url": base + ("" if base.endswith("/") else "/") + "webhook/whatsapp",
             "ok": ok,
             "erro": erro,
@@ -239,8 +263,7 @@ def salvar_configuracoes(
     form: Annotated[dict[str, str], Depends(_formulario)],
 ) -> HTMLResponse | RedirectResponse:
     if (erro := _validar(form)) is not None:
-        segredos = ("whatsapp_token", "whatsapp_app_secret")
-        valores = {c: form[c] for c in _CAMPOS if c in form and c not in segredos}
+        valores = {c: form[c] for c in _CAMPOS if c in form and c not in _SEGREDOS}
         return _pagina_config(request, session, erro=erro, form=valores)
     try:
         configuracao.atualizar(
@@ -275,3 +298,35 @@ def ativar_recebimento(request: Request, session: SessionDep, http: HttpDep) -> 
     except WhatsAppError as e:
         return _pagina_config(request, session, erro=e.mensagem)
     return _pagina_config(request, session, ok=_AVISOS["ativado"])
+
+
+def _erro_ia(e: LLMError) -> str:
+    """Português para o assinante; nunca repassa o texto do provedor (pode ter a chave)."""
+    texto = str(e)
+    if texto.startswith("IA não configurada"):
+        return "IA não configurada: escolha o provedor, informe modelo e chave e salve."
+    achou = re.search(r"HTTP (\d{3})", texto)
+    codigo = int(achou.group(1)) if achou else None
+    if codigo in (401, 403):
+        return "Chave de API inválida."
+    if codigo == 404:
+        return "Modelo não encontrado."
+    if codigo == 429:
+        return "Limite ou créditos do provedor esgotados."
+    if codigo:
+        return f"Erro do provedor ({codigo})."
+    if "timeout" in texto:
+        return "Erro do provedor (tempo esgotado)."
+    return "Erro do provedor (sem resposta válida)."
+
+
+@router.post("/configuracoes/testar-ia", response_class=HTMLResponse)
+def testar_ia(
+    request: Request, session: SessionDep, llm: Annotated[LLM, Depends(get_llm)]
+) -> HTMLResponse:
+    try:
+        llm.responder([{"role": "user", "content": "Responda apenas: ok"}])
+    except LLMError as e:
+        return _pagina_config(request, session, erro=_erro_ia(e))
+    modelo = configuracao.obter(session).llm_modelo
+    return _pagina_config(request, session, ok=f"IA respondendo (modelo {modelo})")
