@@ -66,7 +66,7 @@ def responder(nome: str, pos: tuple[int, int], corpo: str, codigo: int) -> dict:
 
 
 def http(nome: str, pos: tuple[int, int], url: str, corpo: dict,
-         cabecalhos: dict | None = None) -> dict:
+         cabecalhos: dict | None = None, timeout_ms: int = 30000) -> dict:
     """POST à API com a credencial `API Atendente` (header X-API-Key), guardada em
     Credentials do n8n (nunca no JSON). `cabecalhos` vira headers extras."""
     extra = {}
@@ -81,7 +81,7 @@ def http(nome: str, pos: tuple[int, int], url: str, corpo: dict,
         "sendBody": True,
         **extra,
         **corpo,
-        "options": {"timeout": 30000},
+        "options": {"timeout": timeout_ms},
     }, credentials={"httpHeaderAuth": {"id": "", "name": CREDENCIAL}})
 
 
@@ -213,7 +213,7 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
                 {"name": "texto", "value": "={{ $json.texto }}"},
                 {"name": "wa_message_id", "value": "={{ $json.wa_message_id }}"},
             ]},
-        }),
+        }, timeout_ms=60000),  # o agente pode levar várias rodadas (prazo total de 45 s)
         se("Tem resposta?", (1760, 420), [
             condicao("resp-responder", "={{ $json.acao }}", "equals", "responder"),
             condicao("resp-transferir", "={{ $json.acao }}", "equals", "transferir"),

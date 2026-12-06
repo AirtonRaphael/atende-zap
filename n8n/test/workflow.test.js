@@ -200,6 +200,13 @@ test('API /mensagens recebe os 4 campos', () => {
   assert.equal(avaliar(no('API /mensagens').parameters.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/mensagens');
 });
 
+test('API /mensagens espera até 60 s (o agente pode levar várias rodadas); as outras 30 s', () => {
+  assert.equal(no('API /mensagens').parameters.options.timeout, 60000);
+  for (const n of wf.nodes.filter((x) => x.type === 'n8n-nodes-base.httpRequest' && x.name !== 'API /mensagens')) {
+    assert.equal(n.parameters.options.timeout, 30000, n.name);
+  }
+});
+
 // --- saída da API --------------------------------------------------------------
 const saidaValidar = (tel) => ({ atendente_telefone: tel, painel_url: 'http://localhost:8000' });
 const $validar = (tel) => (nome) => {
