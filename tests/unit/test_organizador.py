@@ -91,3 +91,10 @@ def test_organizar_e_gravar_invalido_nao_substitui(session):
     with pytest.raises(OrganizacaoInvalida):
         organizador.organizar_e_gravar(session, FakeLLM(["lixo"]))
     assert [n.titulo for n in conhecimento.ler(session, RASCUNHO)] == ["Velho"]
+
+
+def test_tres_niveis_com_folhas_filhos_vazio_passa():
+    arvore = [{"titulo": "A", "conteudo": "", "filhos": [{"titulo": "B", "conteudo": "", "filhos": [
+        {"titulo": "C", "conteudo": "x", "filhos": []}]}]}]
+    res = organizador.organizar(FakeLLM([_json(arvore)]), "x")
+    assert res.nos[0].filhos[0].filhos[0].titulo == "C"

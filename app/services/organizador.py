@@ -69,10 +69,10 @@ def _extrair_json(bruto: str) -> Any:
 def _converter(itens: Any, nivel: int) -> list[No]:
     if not isinstance(itens, list):
         raise OrganizacaoInvalida("Formato inesperado na árvore.")
-    if nivel > PROFUNDIDADE_MAX:
-        raise OrganizacaoInvalida(f"A árvore passa de {PROFUNDIDADE_MAX} níveis.")
     nos: list[No] = []
     for item in itens:
+        if nivel > PROFUNDIDADE_MAX:  # só falha se existe um item além do limite
+            raise OrganizacaoInvalida(f"A árvore passa de {PROFUNDIDADE_MAX} níveis.")
         if not isinstance(item, dict):
             raise OrganizacaoInvalida("Formato inesperado na árvore.")
         titulo, conteudo = item.get("titulo"), item.get("conteudo", "")
@@ -92,6 +92,7 @@ def _numeros(texto: str) -> list[str]:
 
 
 def _numeros_ausentes(texto: str, nos: list[No]) -> list[str]:
+    # Comparação por conjunto: valores repetidos no texto não são contados.
     presentes = set(_numeros(conhecimento.texto_completo(nos)))
     ausentes: list[str] = []
     for numero in _numeros(texto):
