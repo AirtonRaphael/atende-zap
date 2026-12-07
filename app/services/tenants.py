@@ -1,7 +1,10 @@
 """Consulta e gestão de tenants (rotas do n8n, do painel e do admin da plataforma)."""
+from datetime import date, timedelta
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.tenant import StatusTenant, Tenant
 
 
@@ -39,3 +42,10 @@ def mudar_status(session: Session, tenant_id: int, status: StatusTenant) -> Tena
     tenant.status = status
     session.flush()
     return tenant
+
+
+def trial_expira_em(tenant: Tenant) -> date | None:
+    """`None` fora do trial; senão a data em que o trial de `settings.trial_dias` termina."""
+    if tenant.status != StatusTenant.trial:
+        return None
+    return tenant.criado_em.date() + timedelta(days=settings.trial_dias)

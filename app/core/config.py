@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     # Endereço público do n8n; o webhook da Meta fica em {N8N_WEBHOOK_URL}webhook/whatsapp.
     n8n_webhook_url: str = "http://localhost:5678/"
 
+    # Dias de trial a partir da criação do tenant (admin > Tenants).
+    trial_dias: int = 7
+
     @field_validator("llm_timeout")
     @classmethod
     def _faixa_do_timeout(cls, valor: float) -> float:

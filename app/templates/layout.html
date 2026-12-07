@@ -28,6 +28,17 @@
     </div>
   </aside>
   <main{% block atributos_main %}{% endblock %}>
+    {% if aviso_trial %}
+    <p class="nota{% if aviso_trial.expirado %} texto-aviso{% endif %}">
+      {% if aviso_trial.expirado %}
+      Seu período de testes expirou em {{ aviso_trial.data.strftime("%d/%m/%Y") }}. O acesso será
+      suspenso em breve — fale com a gente para continuar.
+      {% else %}
+      Seu período de testes expira em {{ aviso_trial.data.strftime("%d/%m/%Y") }}. Fale com a
+      gente para continuar usando a plataforma.
+      {% endif %}
+    </p>
+    {% endif %}
     {% if avisos_config %}
     <ul class="avisos-config" role="status">
       {% for a in avisos_config %}<li class="aviso"><a href="{{ a.href }}">{{ a.texto }}</a></li>{% endfor %}

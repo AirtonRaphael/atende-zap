@@ -35,6 +35,30 @@ Na primeira vez, crie o admin:
 docker compose -f docker-compose.prod.yml exec api python -m app.scripts.criar_admin
 ```
 
+## Corte automático de trial
+
+Não há scheduler dentro da aplicação: `make verificar-trials` (`python -m
+app.scripts.verificar_trials`) suspende tenants cujo trial venceu e lista os que vencem em 1
+dia. Precisa ser agendado via **crontab do host**, por exemplo uma vez por dia de manhã:
+
+```bash
+scripts/instalar_cron_trials.sh                # todo dia às 8h
+scripts/instalar_cron_trials.sh "0 9 * * *"    # horário customizado
+```
+
+É idempotente — rodar de novo substitui a entrada antiga em vez de duplicar. Sem o script,
+a linha equivalente de crontab é:
+
+```
+0 8 * * * cd /caminho/do/projeto && make verificar-trials >> /var/log/atende-trials.log 2>&1
+```
+
+Hoje o "aviso" de trial vencendo é só isso: a saída no log do cron (configure `MAILTO=` no
+crontab, ou monitore o arquivo de log, se quiser ser avisado) e um banner no `/painel` do
+assinante quando faltar 1 dia ou já tiver vencido. Envio de e-mail e aviso por WhatsApp pro
+dono do tenant ainda não existem — dependem de configurar SMTP/API de e-mail e um número de
+WhatsApp da própria plataforma, que não há hoje.
+
 ### O que o `docker-compose.prod.yml` muda em relação ao de dev
 
 - `api`: builda com `target: prod` (sem dependências de dev, sem `--reload`, usuário não-root).

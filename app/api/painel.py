@@ -3,6 +3,7 @@
 As telas de Configurações ficam em `painel_config`; o layout (barra lateral) é comum."""
 import logging
 import re
+from datetime import date
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
@@ -27,8 +28,8 @@ from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM
 from app.models import Aprendizado, Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
-from app.models.tenant import Tenant
-from app.services import aprendizado, configuracao, handoff, painel_conversas, prontidao
+from app.models.tenant import StatusTenant, Tenant
+from app.services import aprendizado, configuracao, handoff, painel_conversas, prontidao, tenants
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
@@ -93,8 +94,20 @@ def barra_lateral(session: Session, tenant_id: int, filtro: str = "todas") -> li
     return painel_conversas.barra_lateral(session, tenant_id, filtro)
 
 
-def contexto(session: Session, tenant_id: int, request: Request, **extra) -> dict:
+def aviso_trial(tenant: Tenant) -> dict | None:
+    """Banner do painel quando o trial está a 1 dia do corte ou já venceu (antes de o cron
+    `verificar_trials` suspender o tenant)."""
+    if tenant.status != StatusTenant.trial:
+        return None
+    expira = tenants.trial_expira_em(tenant)
+    if expira is None or (expira - date.today()).days > 1:
+        return None
+    return {"expirado": expira < date.today(), "data": expira}
+
+
+def contexto(session: Session, tenant: Tenant, request: Request, **extra) -> dict:
     """Dados comuns a todas as telas: nome do negócio e barra lateral (com o filtro do cookie)."""
+    tenant_id = tenant.id
     filtro = filtro_da_requisicao(request)
     usuario = get_usuario_atual(session, request.cookies.get("access_token"))
     return {
@@ -105,6 +118,7 @@ def contexto(session: Session, tenant_id: int, request: Request, **extra) -> dic
         "contagens": painel_conversas.contagens(session, tenant_id),
         "avisos_config": prontidao.avisos(session, tenant_id),
         "aprendizados_pendentes": aprendizado.contar_pendentes(session, tenant_id),
+        "aviso_trial": aviso_trial(tenant),
         **extra,
     }
 
@@ -124,7 +138,7 @@ def lista(
             f"/painel/conversas/{topo[0]['conversa'].id}", status.HTTP_303_SEE_OTHER
         )
     return templates.TemplateResponse(
-        request, "lista.html", contexto(session, tenant.id, request, filtro=filtro)
+        request, "lista.html", contexto(session, tenant, request, filtro=filtro)
     )
 
 
@@ -159,7 +173,7 @@ def detalhe(
         "conversa.html",
         contexto(
             session,
-            tenant.id,
+            tenant,
             request,
             conversa=conversa,
             cliente=session.get(Cliente, conversa.cliente_id),

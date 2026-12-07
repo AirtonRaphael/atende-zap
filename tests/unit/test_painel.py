@@ -22,12 +22,13 @@ def _msg(client_autenticado, wa_id, texto, telefone=TEL, nome=None):
 
 def test_painel_sem_cookie_exige_login(client):
     r = client.get("/painel", follow_redirects=False)
-    assert r.status_code == 401
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 def test_painel_com_cookie_invalido_exige_login(client):
     client.cookies.set("access_token", "token-invalido-qualquer")
-    assert client.get("/painel", follow_redirects=False).status_code == 401
+    r = client.get("/painel", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 def test_painel_usuario_admin_nao_acessa_o_painel_do_assinante(client, session):
@@ -71,7 +72,8 @@ def test_principal_redireciona_para_conversa_do_topo(client_autenticado):
 
 def test_principal_exige_credencial_ao_redirecionar(client):
     _msg(client, "w1", "oi", nome="Ana")
-    assert client.get("/painel", follow_redirects=False).status_code == 401
+    r = client.get("/painel", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 def test_principal_respeita_filtro_do_cookie_e_da_query(client_autenticado):
@@ -251,3 +253,47 @@ def test_css_e_js_levam_versao_na_url(client_autenticado):
     html = client_autenticado.get("/painel/configuracoes/negocio").text
     assert re.search(r'painel\.css\?v=\d+', html)
     assert re.search(r'painel\.js\?v=\d+', html)
+
+
+def test_painel_sem_aviso_quando_trial_esta_longe_do_fim(client_autenticado):
+    html = client_autenticado.get("/painel").text
+    assert "período de testes" not in html
+
+
+def test_painel_avisa_quando_trial_vence_em_1_dia(client_autenticado, tenant, session):
+    from datetime import timedelta
+
+    from app.core.config import settings
+
+    tenant.criado_em = tenant.criado_em - timedelta(days=settings.trial_dias - 1)
+    session.commit()
+
+    html = client_autenticado.get("/painel").text
+    assert "Seu período de testes expira em" in html
+    assert "expirou" not in html
+
+
+def test_painel_avisa_quando_trial_ja_venceu(client_autenticado, tenant, session):
+    from datetime import timedelta
+
+    from app.core.config import settings
+
+    tenant.criado_em = tenant.criado_em - timedelta(days=settings.trial_dias + 1)
+    session.commit()
+
+    html = client_autenticado.get("/painel").text
+    assert "Seu período de testes expirou em" in html
+
+
+def test_painel_nao_avisa_quando_tenant_esta_ativo(client_autenticado, tenant, session):
+    from datetime import timedelta
+
+    from app.core.config import settings
+    from app.models.tenant import StatusTenant
+
+    tenant.criado_em = tenant.criado_em - timedelta(days=settings.trial_dias + 1)
+    tenant.status = StatusTenant.ativo
+    session.commit()
+
+    html = client_autenticado.get("/painel").text
+    assert "período de testes" not in html
