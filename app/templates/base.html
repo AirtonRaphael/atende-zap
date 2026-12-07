@@ -3,6 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script>
+    (function () {
+      var sistema = matchMedia("(prefers-color-scheme: dark)");
+      function aplicar() {
+        var salvo = localStorage.getItem("tema");
+        var escuro = salvo ? salvo === "escuro" : sistema.matches;
+        document.documentElement.classList.toggle("dark", escuro);
+      }
+      aplicar();
+      sistema.addEventListener("change", function () {
+        if (!localStorage.getItem("tema")) aplicar();
+      });
+    })();
+  </script>
   {% block head %}{% endblock %}
   <title>{% block titulo %}Painel{% endblock %} · {{ negocio }}</title>
   <link rel="stylesheet" href="{{ url_for('static', path='painel.css') }}?v={{ versao_estatica('painel.css') }}">
