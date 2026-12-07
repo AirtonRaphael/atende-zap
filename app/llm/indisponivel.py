@@ -12,6 +12,11 @@ class IaNaoConfigurada:
         raise IaNaoConfiguradaError()
 
     def conversar(
-        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+        self,
+        mensagens: Mensagens,
+        ferramentas: list[dict[str, Any]],
+        so_texto: bool = False,
+        limite_seg: float | None = None,
+        formato_json: bool = False,
     ) -> RespostaLLM:
         raise IaNaoConfiguradaError()

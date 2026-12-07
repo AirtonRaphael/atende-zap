@@ -134,6 +134,17 @@ def indice(nos: list[No]) -> str:
     return "\n".join(caminhos(nos))
 
 
+def texto_conteudo(nos: list[No]) -> str:
+    """Só o conteúdo dos nós (sem os títulos), um por linha."""
+    linhas: list[str] = []
+    for no in nos:
+        linhas += [t.strip() for t in no.conteudo.splitlines() if t.strip()]
+        sub = texto_conteudo(no.filhos)
+        if sub:
+            linhas.append(sub)
+    return "\n".join(linhas)
+
+
 def texto_completo(nos: list[No], nivel: int = 0) -> str:
     linhas: list[str] = []
     for no in nos:

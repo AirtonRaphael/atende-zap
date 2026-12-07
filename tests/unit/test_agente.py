@@ -751,7 +751,28 @@ def test_verificacao_de_campos_vale_para_qualquer_intencao(session, conversa):
     _msg(session, conversa, "quero marcar")
     llm = _llm_roteirizado(rec("agendamento", campos=["endereco"]), _resp("Qual dia prefere?"))
     r = _responder(session, llm, conversa)
-    assert r.texto == "Nosso endereço é Rua das Acácias, 120, sala 3."
+    assert r.texto == "Qual dia prefere? Nosso endereço é Rua das Acácias, 120, sala 3."
+
+
+def test_campo_em_agendamento_anexa_a_frase_e_mantem_a_conversa(session, conversa):
+    fatos.salvar(session, {"endereco": "Rua das Acácias, 120, sala 3"})
+    _msg(session, conversa, "quero marcar")
+    llm = _llm_roteirizado(rec("agendamento", campos=["endereco"]), _resp("Qual dia prefere?"))
+    r = _responder(session, llm, conversa)
+    assert r.texto == "Qual dia prefere? Nosso endereço é Rua das Acácias, 120, sala 3."
+
+
+def test_frase_modelo_cabe_junto_da_confirmacao_do_agendamento(session, conversa, fake_cal):
+    fatos.salvar(session, {"endereco": "Rua das Acácias, 120, sala 3"})
+    _msg(session, conversa, "marca amanhã 19h e diz onde fica")
+    llm = _llm_roteirizado(
+        rec("agendamento", campos=["endereco"]),
+        _resp(chamadas=[AGENDAR]), _resp("Marcado, tudo certo " * 60),
+    )
+    r = _responder(session, llm, conversa, fake_cal)
+    assert len(r.texto) <= agente.RESPOSTA_MAX_CARACTERES
+    assert r.texto.endswith(CONFIRMACAO)
+    assert "Nosso endereço é Rua das Acácias, 120, sala 3." in r.texto
 
 
 def test_saudacao_com_pergunta_de_endereco_nao_cadastrado_transfere(session, conversa):

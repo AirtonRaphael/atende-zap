@@ -284,3 +284,23 @@ def test_falhas_e_limite_usam_texto_neutro(client, session, com_conhecimento, fa
     session.commit()
     r = client.post("/mensagens", json={"telefone": tel, "texto": "oi", "wa_message_id": "w9"})
     assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
+
+
+def test_instalacao_sem_ia_transfere_pelo_webhook_sem_erro(client, session):
+    from app.api.deps import get_llm
+    from app.llm import IaNaoConfigurada
+    from app.main import app as fastapi_app
+
+    fastapi_app.dependency_overrides[get_llm] = IaNaoConfigurada
+    r = client.post("/mensagens", json=_payload(texto="oi, tudo bem?"))
+    assert r.status_code == 200
+    assert (r.json()["acao"], r.json()["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
+
+
+def test_processar_com_ia_nao_configurada_real_transfere(session):
+    from app.llm import IaNaoConfigurada
+
+    r = conversa.processar(
+        session, IaNaoConfigurada(), FakeCalendar(), MensagemEntrada(**_payload())
+    )
+    assert (r.acao, r.texto) == ("transferir", TEXTO_TRANSFERENCIA)

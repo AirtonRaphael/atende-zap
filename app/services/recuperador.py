@@ -25,8 +25,12 @@ SAUDACAO, INFORMACAO, AGENDAMENTO, HUMANO, FORA_DO_CONTEXTO = (
     "saudacao", "informacao", "agendamento", "humano", "fora_do_contexto"
 )
 INTENCOES = (SAUDACAO, INFORMACAO, AGENDAMENTO, HUMANO, FORA_DO_CONTEXTO)
-TRECHO_MIN_CARACTERES = 8  # um trecho vale com 8 caracteres normalizados ou 2 palavras
+TRECHO_MIN_CARACTERES = 8  # um trecho vale com 8 caracteres normalizados E 2 palavras
 TRECHO_MIN_PALAVRAS = 2
+_PALAVRAS_VAZIAS = frozenset(
+    "a o as os e ou de da do das dos em no na nos nas um uma uns umas para por com sem que "
+    "se ao aos r$ ate".split()
+)
 TRECHOS_MAX = 12
 SEM_ARVORE = "(nenhuma outra informação cadastrada)"
 _MARCADORES_VAZIOS = tuple(
@@ -68,7 +72,8 @@ class Base:
     fatos_txt: str
     servicos_txt: str
     horario_txt: str
-    arvore: str  # só a árvore PUBLICADA
+    arvore: str  # só a árvore PUBLICADA (títulos e conteúdo)
+    corpo_arvore: str = ""  # só o conteúdo dos nós da árvore publicada
 
     @property
     def dados(self) -> str:
@@ -83,8 +88,9 @@ class Base:
 
 def carregar_base(session: Session) -> Base:
     valores = fatos.obter(session)
-    arvore = conhecimento.texto_completo(conhecimento.ler(session, conhecimento.PUBLICADO))
-    return Base(
+    nos = conhecimento.ler(session, conhecimento.PUBLICADO)
+    arvore = conhecimento.texto_completo(nos)
+    return Base(corpo_arvore=conhecimento.texto_conteudo(nos),
         fatos=valores,
         fatos_txt=fatos.descrever(valores),
         servicos_txt=servicos.descrever(servicos.listar(session)),
@@ -102,14 +108,15 @@ class Recuperacao:
     consumo: Consumo
     campos_vazios: tuple[str, ...] = ()  # pedidas, mas "(não cadastrado)"
     agendamento_tambem: bool = False  # além de informação, o cliente quer marcar
+    trechos_arvore: tuple[str, ...] = ()  # dos `trechos`, os que estão no conteúdo da árvore
 
     @property
     def transferir(self) -> bool:
         """Decisão do código: o principal só roda com evidência validada."""
         if self.intencao in (HUMANO, FORA_DO_CONTEXTO):
             return True
-        if self.campos_vazios and not self.trechos:
-            return True  # pediu um campo sem valor no formulário e sem trecho da árvore
+        if self.campos_vazios and not self.trechos_arvore:
+            return True  # campo sem valor no formulário: só trecho da árvore publicada o cobre
         if self.intencao == INFORMACAO:
             return not self.suficiente or not (self.trechos or self.campos)
         return False
@@ -142,7 +149,10 @@ def _validar_trechos(brutos: list[str], conhecimento_txt: str) -> tuple[str, ...
     achados: list[str] = []
     for bruto in brutos:
         alvo, _ = _normalizar_com_mapa(bruto)
-        if len(alvo) < TRECHO_MIN_CARACTERES and len(alvo.split()) < TRECHO_MIN_PALAVRAS:
+        palavras = alvo.split()
+        if len(alvo) < TRECHO_MIN_CARACTERES or len(palavras) < TRECHO_MIN_PALAVRAS:
+            continue
+        if all(p in _PALAVRAS_VAZIAS or len(p) < 3 for p in palavras):
             continue
         if any(m in alvo for m in _MARCADORES_VAZIOS):
             continue
@@ -186,14 +196,17 @@ def _interpretar(bruto: str, base: Base, consumo: Consumo) -> Recuperacao:
         if chave in conhecidos and chave not in pedidos:
             pedidos.append(chave)
     tambem = dados.get("agendamento_tambem")
+    brutos = _lista_de_textos(dados.get("trechos"))
+    trechos = _validar_trechos(brutos, base.completo)
     return Recuperacao(
         intencao,
         tuple(c for c in pedidos if base.fatos.get(c)),
-        _validar_trechos(_lista_de_textos(dados.get("trechos")), base.completo),
+        trechos,
         suficiente if isinstance(suficiente, bool) else False,
         consumo,
         tuple(c for c in pedidos if not base.fatos.get(c)),
         tambem if isinstance(tambem, bool) else False,
+        _validar_trechos(brutos, base.corpo_arvore) if base.corpo_arvore else (),
     )
 
 

@@ -46,3 +46,18 @@ def test_mensagem_cita_a_variavel_e_a_faixa(monkeypatch):
     with pytest.raises(ValidationError) as e:
         Settings(_env_file=None)
     assert "AGENDA_PASSO_MIN deve ficar entre 5 e 480 minutos" in str(e.value)
+
+
+@pytest.mark.parametrize("valor", ["4", "31", "0", "45"])
+def test_llm_timeout_fora_da_faixa_e_recusado_com_o_nome_da_variavel(monkeypatch, valor):
+    monkeypatch.setenv("LLM_TIMEOUT", valor)
+    with pytest.raises(ValidationError, match="LLM_TIMEOUT"):
+        Settings(_env_file=None)
+
+
+def test_llm_timeout_padrao_e_limites_validos(monkeypatch):
+    monkeypatch.delenv("LLM_TIMEOUT", raising=False)
+    assert Settings(_env_file=None).llm_timeout == 20.0
+    for valor in ("5", "30"):
+        monkeypatch.setenv("LLM_TIMEOUT", valor)
+        assert Settings(_env_file=None).llm_timeout == float(valor)

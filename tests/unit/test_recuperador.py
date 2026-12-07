@@ -76,10 +76,12 @@ def test_trecho_inventado_ou_curto_e_descartado(base):
 
 
 def test_trecho_precisa_de_8_caracteres_ou_2_palavras(base):
-    _, r = _recuperar(base, rec("informacao", trechos=["Pix", "Entrega", "Pix e"]))
-    assert r.trechos == ("Pix e",)  # "Pix" e "Entrega" (7 letras) são curtos demais
+    _, r = _recuperar(base, rec("informacao", trechos=["Pix", "Entrega", "Pix e", "de um"]))
+    assert r.trechos == ()  # curtos demais, de uma palavra ou só palavras vazias
+    _, r = _recuperar(base, rec("informacao", trechos=["Taxa de R$ 6,00"]))
+    assert r.trechos == ("Taxa de R$ 6,00",)
     _, r = _recuperar(base, rec("informacao", trechos=["Pagamento"]))
-    assert r.trechos == ("pagamento",)  # 9 caracteres
+    assert r.trechos == ()  # uma palavra só não basta, mesmo com 9 caracteres
 
 
 def test_trecho_que_e_marcador_de_vazio_e_descartado(base):
@@ -112,6 +114,28 @@ def test_campo_vazio_com_trecho_valido_da_arvore_nao_transfere(base):
     assert r.transferir is False
 
 
+def test_campo_vazio_so_aceita_trecho_da_arvore(base):
+    # a linha do endereço é do formulário, não da árvore publicada
+    saida = rec("informacao", campos=["site"], trechos=["Endereço: Rua das Acácias, 120, sala 3"])
+    _, r = _recuperar(base, saida)
+    assert r.trechos != () and r.transferir is True
+    for linha in ("Ponto de referência: (não cadastrado)", "Ponto de referência",
+                  "Limpeza de pele — R$ 120,00 — 60 min", "segunda a sábado, das 18h às 21h"):
+        _, r = _recuperar(base, rec("informacao", campos=["site"], trechos=[linha]))
+        assert r.transferir is True
+
+
+def test_titulo_de_secao_da_arvore_nao_vale_pelo_campo_vazio(session, base):
+    conhecimento.substituir(
+        session, PUBLICADO, [No("Formas de pagamento", "Pix e cartão aceitos.")]
+    )
+    b = carregar_base(session)
+    _, r = _recuperar(b, rec("informacao", campos=["site"], trechos=["Formas de pagamento"]))
+    assert r.trechos != () and r.transferir is True
+    _, r = _recuperar(b, rec("informacao", campos=["site"], trechos=["Pix e cartão aceitos."]))
+    assert r.transferir is False
+
+
 def test_intencao_e_campos_aceitam_acento_caixa_e_espaco(base):
     _, r = _recuperar(base, rec(" Informação ", campos=["Endereço", " TELEFONE "]))
     assert r.intencao == "informacao" and r.campos == ("endereco", "telefone")
@@ -136,9 +160,10 @@ def test_agendamento_tambem_e_opcional_e_booleano(base):
 
 
 def test_decisao_de_transferir_e_do_codigo():
-    def r(intencao, suficiente=True, campos=(), trechos=(), vazios=()):
+    def r(intencao, suficiente=True, campos=(), trechos=(), vazios=(), arvore=()):
         return recuperador.Recuperacao(
-            intencao, tuple(campos), tuple(trechos), suficiente, Consumo(), tuple(vazios)
+            intencao, tuple(campos), tuple(trechos), suficiente, Consumo(), tuple(vazios),
+            False, tuple(arvore),
         )
 
     assert r("humano").transferir and r("fora_do_contexto").transferir
@@ -149,7 +174,9 @@ def test_decisao_de_transferir_e_do_codigo():
     assert not r("agendamento", False).transferir and not r("saudacao", False).transferir
     assert r("saudacao", vazios=["endereco"]).transferir
     assert r("agendamento", campos=["telefone"], vazios=["endereco"]).transferir
-    assert not r("informacao", True, vazios=["endereco"], trechos=["x y"]).transferir
+    com_arvore = r("informacao", True, vazios=["endereco"], trechos=["x y"], arvore=["x y"])
+    assert not com_arvore.transferir
+    assert r("informacao", True, vazios=["endereco"], trechos=["x y"]).transferir
 
 
 def test_consumo_vem_da_resposta(base):
@@ -192,3 +219,10 @@ def test_recuperador_pede_json_e_tem_limite_proprio_de_tempo(base, monkeypatch):
 
 def test_json_dump_nao_depende_do_texto_do_modelo():
     assert json.loads(rec("saudacao"))["intencao"] == "saudacao"
+
+
+def test_ia_nao_configurada_real_levanta_o_erro_certo_e_nao_typeerror(base):
+    from app.llm import IaNaoConfigurada, IaNaoConfiguradaError
+
+    with pytest.raises(IaNaoConfiguradaError):
+        recuperar(IaNaoConfigurada(), base, [], "oi")

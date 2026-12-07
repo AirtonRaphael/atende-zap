@@ -160,6 +160,23 @@ def montar_mensagens(
     return msgs
 
 
+def _com_frase_modelo(
+    texto: str, campos: dict[str, str], pedidos: list[str], intencao: str, confirmacao: str
+) -> str:
+    """Resposta sem o valor do campo pedido: em informação, só as frases-modelo; nas demais
+    intenções (agendamento, saudação), a frase é anexada para a conversa continuar. A
+    confirmação de um agendamento já feito sempre fica inteira no fim."""
+    reservado = len(confirmacao) + 1 if confirmacao else 0
+    espaco = RESPOSTA_MAX_CARACTERES - reservado
+    frase = fundamentacao.frases_modelo(campos, pedidos, espaco)
+    if intencao == recuperador.INFORMACAO:
+        corpo = frase
+    else:
+        antes = texto[: max(espaco - len(frase) - 1, 0)].rstrip()
+        corpo = f"{antes} {frase}".strip()
+    return f"{corpo[:espaco].rstrip()} {confirmacao}".strip()
+
+
 def _contexto_recuperador(historico: list[Mensagem]) -> tuple[list[tuple[str, str]], str]:
     """(mensagens anteriores, mensagem atual do cliente) para o recuperador."""
     atual = ""
@@ -289,11 +306,10 @@ def responder(
             ):
                 log.warning("conversa %s: resposta sem o valor do campo; frase-modelo",
                             conversa.id)
-                texto = fundamentacao.frases_modelo(
-                    base.fatos, list(rec.campos), RESPOSTA_MAX_CARACTERES
+                texto = _com_frase_modelo(
+                    texto, base.fatos, list(rec.campos), rec.intencao,
+                    confirmacao().texto if ctx.agendado is not None else "",
                 )
-                if ctx.agendado is not None:  # a reserva já foi feita: não perder a confirmação
-                    texto = f"{texto} {confirmacao().texto}"
             sem = fundamentacao.numeros_sem_fundamento(
                 texto, _fontes(base, rec, msgs, momento, resultados), agora
             )

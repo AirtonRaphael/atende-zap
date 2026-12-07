@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     # Endereço público do n8n; o webhook da Meta fica em {N8N_WEBHOOK_URL}webhook/whatsapp.
     n8n_webhook_url: str = "http://localhost:5678/"
 
+    @field_validator("llm_timeout")
+    @classmethod
+    def _faixa_do_timeout(cls, valor: float) -> float:
+        # cada rodada precisa caber nos 45 s do agente: acima de 30 s nenhuma rodada começaria
+        if not 5 <= valor <= 30:
+            raise ValueError("LLM_TIMEOUT deve ficar entre 5 e 30 segundos")
+        return valor
+
     @field_validator("agenda_duracao_min", "agenda_passo_min")
     @classmethod
     def _faixa_da_agenda(cls, valor: int, info) -> int:
