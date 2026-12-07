@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     # Chave Fernet que cifra os segredos guardados na tabela de configuração.
     config_chave: str = ""
 
+    # Secret HS256 dos JWT de sessão (login do painel/admin). Distinto de config_chave:
+    # aquela cifra segredos (Fernet), esta assina tokens (HMAC).
+    jwt_chave: str = ""
+    jwt_cookie_secure: bool = True
+
     # Endereço público do n8n; o webhook da Meta fica em {N8N_WEBHOOK_URL}webhook/whatsapp.
     n8n_webhook_url: str = "http://localhost:5678/"
 
