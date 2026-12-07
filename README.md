@@ -33,7 +33,8 @@ migrações `0007` (base de conhecimento), `0008` (hora da transferência para a
 
 - O FAQ antigo foi convertido para o texto livre de **Configurações > Informações**.
 - O bot só responde sobre o negócio depois que uma árvore for **publicada**. Até lá, ele
-  transfere as perguntas sobre o negócio para uma pessoa. Abra Informações, clique em
+  transfere as perguntas sobre o negócio para uma pessoa (o horário de funcionamento ele já
+  conhece). Abra Informações, clique em
   **Organizar**, confira o rascunho e **Publique**.
 - O seed de demonstração (pizzaria) foi removido; `make seed` só garante a linha de configuração.
 
@@ -47,7 +48,8 @@ negócio (serviços, preços, horários, endereço, pagamento, regras de cancela
 3. Confira o rascunho, as **lacunas** apontadas e o **alerta de números** (valores e horários
    que estão no texto livre mas faltam no rascunho gerado). Edite os tópicos se precisar.
 4. Clique em **Publicar**. O bot só usa a árvore publicada; antes da primeira publicação ele
-   transfere as perguntas sobre o negócio para uma pessoa.
+   transfere as perguntas sobre o negócio para uma pessoa (exceto o horário de funcionamento,
+   que o bot já conhece sem precisar publicar).
 
 Configuração do **Organizar** (`.env`): `ORGANIZADOR_MAX_TOKENS` (padrão `16000`, teto de
 tokens de saída) e `ORGANIZADOR_TIMEOUT` (padrão `180`, segundos). Alguns provedores e modelos

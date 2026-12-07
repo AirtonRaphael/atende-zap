@@ -57,7 +57,8 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrigatorios: list[str])
 FERRAMENTAS: list[dict] = [
     _ferramenta(
         "consultar_horarios",
-        "Lista os horários livres para agendamento em um dia.",
+        "Lista os horários livres para agendamento em um dia. Se vier vazio, o resultado traz o "
+        "'motivo' (e, para dia fechado, os 'dias_abertos').",
         {"data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"}},
         ["data"],
     ),
@@ -113,7 +114,9 @@ def _consultar(ctx: Contexto, args: dict) -> dict:
     resposta: dict = {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
     if not livres:
         # sem isto o modelo vê só "[]" e diz "verifiquei e não há horários" até para dia fechado
-        motivo = motivo_sem_horarios(ctx.session, ctx.calendario, dia, ctx.agora)
+        motivo = motivo_sem_horarios(
+            ctx.session, ctx.calendario, dia, ctx.agora, livres=livres
+        )
         resposta["motivo"] = motivo or "sem vagas"
         if motivo == "dia fechado":
             abertos = horario.obter(ctx.session).abertos()

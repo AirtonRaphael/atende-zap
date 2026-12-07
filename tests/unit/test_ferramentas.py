@@ -208,3 +208,31 @@ def test_consultar_le_so_o_publicado(session, fake_cal):
 def test_consultar_sem_caminho_devolve_erro(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_informacoes", {})
     assert "erro" in r
+
+
+def test_consultar_hoje_depois_de_fechar_diz_dia_encerrado(session, fake_cal):
+    tarde = datetime(2026, 12, 9, 22, 0, tzinfo=FUSO)  # quarta, depois das 21h
+    r = _run(_ctx(session, fake_cal, tarde), "consultar_horarios", {"data": "2026-12-09"})
+    assert r == {"data": "2026-12-09", "livres": [], "motivo": "dia encerrado"}
+
+
+def test_consultar_hoje_com_vagas_restantes_nao_e_encerrado(session, fake_cal):
+    for h in (19, 20):
+        _run(_ctx(session, fake_cal), "agendar", {"data_hora": f"2026-12-09T{h}:00"})
+    meio = datetime(2026, 12, 9, 18, 30, tzinfo=FUSO)
+    r = _run(_ctx(session, fake_cal, meio), "consultar_horarios", {"data": "2026-12-09"})
+    assert r["motivo"] == "sem vagas"
+
+
+def test_motivo_nao_consulta_o_provedor_de_novo(session, fake_cal, monkeypatch):
+    chamadas = []
+    original = fake_cal.livre
+    monkeypatch.setattr(fake_cal, "livre", lambda i, f: chamadas.append(1) or original(i, f))
+    _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-13"})  # fechado
+    assert chamadas == []
+    for h in (18, 19, 20):  # ocupado só no provedor: cada horário é consultado nele
+        inicio = datetime(2026, 12, 10, h, tzinfo=FUSO)
+        fake_cal.criar_evento("x", inicio, inicio.replace(hour=h + 1), "")
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"})
+    assert r["motivo"] == "sem vagas"
+    assert len(chamadas) == 3  # uma só varredura, sem repetir para achar o motivo
