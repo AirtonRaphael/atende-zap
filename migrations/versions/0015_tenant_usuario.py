@@ -49,3 +49,7 @@ def upgrade() -> None:
 def downgrade() -> None:
     op.drop_table("usuarios")
     op.drop_table("tenants")
+    # Postgres cria os tipos ENUM à parte das tabelas; DROP TABLE não os remove. Sem isto, o
+    # upgrade seguinte falha com "type already exists".
+    sa.Enum(name="role_usuario").drop(op.get_bind(), checkfirst=True)
+    sa.Enum(name="status_tenant").drop(op.get_bind(), checkfirst=True)
