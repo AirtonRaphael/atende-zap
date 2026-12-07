@@ -127,15 +127,22 @@ def test_servico_parcial_ecoa_o_nome_e_a_duracao_do_catalogo(session, fake_cal):
     assert (r["servico"], r["duracao_min"]) == ("Combo longo", 120)
 
 
-def test_pedido_maior_que_o_nome_do_catalogo_nao_e_o_servico_curto(session, fake_cal):
+def test_pedido_maior_que_o_nome_do_catalogo_ecoa_o_servico_resolvido(session, fake_cal):
     servicos.salvar_lista(session, [{"nome": "Depilação", "duracao_min": "30"}])
-    esperado = {"erro": "Serviço não encontrado", "servicos": ["Depilação"]}
     r = _run(_ctx(session, fake_cal), "consultar_horarios",
              {"data": "2026-12-10", "servico": "Depilação completa"})
-    assert r == esperado
+    assert (r["servico"], r["duracao_min"]) == ("Depilação", 30)  # o bot vê o nome real
     r = _run(_ctx(session, fake_cal), "agendar",
              {"data_hora": "2026-12-10T18:00", "servico": "Depilação completa"})
-    assert r == esperado and fake_cal.eventos == []
+    assert (r["servico"], r["duracao_min"]) == ("Depilação", 30)
+
+
+def test_servico_inexistente_continua_erro_com_lista(session, fake_cal):
+    servicos.salvar_lista(session, [{"nome": "Depilação", "duracao_min": "30"}])
+    r = _run(_ctx(session, fake_cal), "agendar",
+             {"data_hora": "2026-12-10T18:00", "servico": "Massagem"})
+    assert r == {"erro": "Serviço não encontrado", "servicos": ["Depilação"]}
+    assert fake_cal.eventos == []
 
 
 def test_servico_ambiguo_e_nao_encontrado(session, fake_cal):

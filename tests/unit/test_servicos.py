@@ -131,12 +131,32 @@ def test_buscar_palavra_inteira_do_nome_unica(session):
     assert servicos.buscar(session, "depilacao").nome == "Depilação completa"
 
 
-def test_buscar_nome_do_catalogo_dentro_do_pedido_nao_vale(session):
-    _salvar(session, _item("Depilação", "50", "30"), _item("Corte", "40", "30"),
-            _item("Unha", "30", "30"))
-    for pedido in ("Depilação completa", "corte e barba", "unhas em gel",
-                   "Limpeza de pele facial"):
-        assert servicos.buscar(session, pedido) is None, pedido
+def test_buscar_contencao_nos_dois_sentidos_quando_unica(session):
+    _salvar(session, _item("Depilação completa", "", "50"))
+    assert servicos.buscar(session, "depilação").nome == "Depilação completa"
+    _salvar(session, _item("Depilação", "", "30"))
+    assert servicos.buscar(session, "depilação completa").nome == "Depilação"
+
+
+def test_buscar_contencao_ambigua_devolve_none(session):
+    _salvar(session, _item("Depilação axila"), _item("Depilação perna"))
+    assert servicos.buscar(session, "depilação") is None
+    assert servicos.buscar(session, "depilação axila").nome == "Depilação axila"  # exato
+
+
+def test_buscar_pedido_composto_casa_o_unico_nome_contido(session):
+    # comportamento escolhido: "corte e barba" contém a palavra do único serviço "Corte";
+    # aceito porque a ferramenta ecoa o nome resolvido e o bot confirma com o cliente
+    _salvar(session, _item("Corte", "40", "30"), _item("Unha", "30", "30"))
+    assert servicos.buscar(session, "corte e barba").nome == "Corte"
+    assert servicos.buscar(session, "unhas em gel") is None  # "unhas" não é a palavra "unha"
+    assert servicos.buscar(session, "Limpeza de pele facial") is None
+
+
+def test_nome_ecoado_difere_do_pedido(session):
+    _salvar(session, _item("Corte", "40", "30"))
+    achado = servicos.buscar(session, "corte e barba")
+    assert achado.nome != "corte e barba"  # o bot vê a diferença no campo `servico`
 
 
 def test_buscar_pedaco_de_palavra_nao_vale(session):
@@ -164,10 +184,10 @@ def test_buscar_ignora_inativos(session):
     assert servicos.buscar(session, "Antigo") is None
 
 
-def test_sugestoes_sem_o_sentido_inverso_enganoso(session):
+def test_sugestoes_inclui_o_nome_contido_no_pedido(session):
     _salvar(session, _item("Depilação"), _item("Corte"))
-    assert servicos.sugestoes(session, "Depilação completa")[:1] == ["Depilação"]  # só sugere
-    assert servicos.buscar(session, "Depilação completa") is None
+    assert servicos.sugestoes(session, "Depilação completa")[:1] == ["Depilação"]
+    assert servicos.buscar(session, "Depilação completa").nome == "Depilação"
 
 
 def test_preco_decimal_estranho_vira_erro_de_validacao(session):

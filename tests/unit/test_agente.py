@@ -674,3 +674,9 @@ def test_endereco_inventado_e_transferido(session, conversa):
     _msg(session, conversa, "onde fica?")
     r = _responder(session, FakeLLM([_resp("Rua das Flores, 123 - Sala 42")]), conversa)
     assert r.transferir
+
+
+def test_prompt_regra_4_manda_confirmar_o_servico_resolvido_antes_de_agendar(session, conversa):
+    sistema = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert "antes de chamar agendar, o nome do serviço como veio no campo servico" in sistema
+    assert "confirma?" in sistema

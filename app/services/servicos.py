@@ -133,16 +133,25 @@ def descrever(lista: list[Servico]) -> str:
     return "\n".join(linhas)
 
 
+def _contem_palavras(texto: str, parte: str) -> bool:
+    """`parte` aparece em `texto` como palavra(s) inteira(s)."""
+    return re.search(rf"(?<!\w){re.escape(parte)}(?!\w)", texto) is not None
+
+
 def _palavras_inteiras(alvo: str, nome: str) -> bool:
-    """O pedido aparece no nome do catálogo como palavra(s) inteira(s)."""
-    return re.search(rf"(?<!\w){re.escape(alvo)}(?!\w)", nome) is not None
+    """Contenção por palavras inteiras nos dois sentidos: o pedido dentro do nome do catálogo
+    ("depilação" para "Depilação completa") ou o nome dentro do pedido ("Depilação completa"
+    para "Depilação"). Só vale quando um único serviço casa (ver `buscar`)."""
+    return _contem_palavras(nome, alvo) or (
+        len(nome) >= TAMANHO_MIN_PARTE and _contem_palavras(alvo, nome)
+    )
 
 
 def buscar(session: Session, nome: str) -> Servico | None:
-    """Serviço ativo pelo nome: igualdade (sem acento/caixa), depois o pedido como parte
-    (palavras inteiras) do nome do catálogo, depois parecido (corte 0,8). Mais de um candidato
-    = ambíguo = None. O nome do catálogo dentro do pedido ("Depilação completa" para
-    "Depilação") NÃO vale: seria outro serviço, com outra duração."""
+    """Serviço ativo pelo nome: igualdade (sem acento/caixa); depois contenção por palavras
+    inteiras em qualquer sentido, só se exatamente UM serviço casar (com "Depilação axila" e
+    "Depilação perna", "depilação" é ambíguo = None); por fim parecido (corte 0,8), também
+    único. Quem usa o resultado deve ecoar o nome resolvido ao cliente para ele conferir."""
     alvo = normalizar(" ".join((nome or "").split()))
     if not alvo:
         return None
