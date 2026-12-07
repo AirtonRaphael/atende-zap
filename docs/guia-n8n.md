@@ -153,7 +153,8 @@ Sem isso, o bot responde "Tive um problema para responder agora".
 - `API_TOKEN`: a chave que o n8n manda para a API (`openssl rand -hex 32`).
 - `CONFIG_CHAVE`: chave que cifra os segredos salvos no banco. Gere com
   `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` e guarde: sem ela os segredos não abrem.
-- `PAINEL_SENHA`: a senha do painel. `PAINEL_URL` e `N8N_WEBHOOK_URL` já vêm com o valor local.
+- `JWT_CHAVE`: segredo que assina os tokens de login do painel/admin (`openssl rand -hex 32`).
+  `PAINEL_URL` e `N8N_WEBHOOK_URL` já vêm com o valor local.
 
 Token da Meta, Phone number ID, App Secret, verify token e telefone do atendente **não** vão
 mais no `.env`: ficam em Painel > Configurações (passo 4.9). Depois de mudar o `.env`, recrie os containers:
@@ -188,9 +189,17 @@ O nó mostra um aviso vermelho enquanto a credencial não estiver escolhida.
 
 **4.8 Ativar:** use o botão de ativar/publicar no topo do editor. Só assim a Production URL (`/webhook/whatsapp`) passa a responder.
 
-**4.9 Salvar a configuração do WhatsApp no painel.** Com `CONFIG_CHAVE` no `.env` e a API recriada
-(`docker compose up -d api n8n`, passo 4.4), abra http://localhost:8000/painel/configuracoes
-(usuário `admin`, senha do `PAINEL_SENHA`).
+**4.9 Criar o login e salvar a configuração do WhatsApp no painel.** O painel usa login por
+e-mail/senha (JWT), não mais usuário fixo do `.env`. Crie o primeiro admin da plataforma:
+
+```bash
+make criar-admin
+```
+
+Faça login em http://localhost:8000/login com esse e-mail/senha: você cai no painel `/admin`.
+Crie um tenant (negócio) e o usuário assinante dele em **Tenants > Criar**. Saia e entre de novo
+com o login do assinante — agora você cai em http://localhost:8000/painel/configuracoes, que é
+onde fica a configuração do WhatsApp daquele negócio.
 
 Para os **testes locais** (Testes 1 a 7), preencha valores de mentira e clique **Salvar**:
 
@@ -329,7 +338,7 @@ A primeira responde "Não encontrei essa informação", a segunda transfere.
 
 ### Teste 7: painel
 
-Abra http://localhost:8000/painel (usuário `admin`, senha do `PAINEL_SENHA`).
+Abra http://localhost:8000/painel e faça login com o usuário assinante criado no passo 4.9.
 
 - O filtro **Com humano** mostra Maria e João.
 - Abra a Maria, veja o histórico e clique **Devolver para o bot**.

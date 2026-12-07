@@ -44,8 +44,8 @@ nem variáveis `WHATSAPP_*` no n8n.
 ## Configurar (número de teste da Meta)
 
 1. **`.env` (só infraestrutura):** preencha `API_TOKEN` (`openssl rand -hex 32`),
-   `CONFIG_CHAVE` (chave Fernet que cifra os segredos), `PAINEL_USUARIO`/`PAINEL_SENHA`,
-   `PAINEL_URL` e `N8N_WEBHOOK_URL`. Suba tudo e o túnel:
+   `CONFIG_CHAVE` (chave Fernet que cifra os segredos), `JWT_CHAVE` (segredo dos tokens de
+   login, `openssl rand -hex 32`), `PAINEL_URL` e `N8N_WEBHOOK_URL`. Suba tudo e o túnel:
    ```bash
    docker compose up -d
    docker compose exec api alembic upgrade head
