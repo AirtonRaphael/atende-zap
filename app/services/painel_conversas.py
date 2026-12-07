@@ -15,11 +15,12 @@ def normalizar_filtro(valor: str | None) -> str:
     return valor if valor in FILTROS else "todas"
 
 
-def barra_lateral(session: Session, filtro: str = "todas") -> list[dict]:
+def barra_lateral(session: Session, tenant_id: int, filtro: str = "todas") -> list[dict]:
     """Conversas mais recentes (do filtro) para a barra lateral."""
     stmt = (
         select(Conversa, Cliente)
         .join(Cliente, Cliente.id == Conversa.cliente_id)
+        .where(Conversa.tenant_id == tenant_id)
         .order_by(Conversa.atualizada_em.desc(), Conversa.id.desc())
         .limit(BARRA_MAX)
     )
@@ -28,8 +29,12 @@ def barra_lateral(session: Session, filtro: str = "todas") -> list[dict]:
     return [{"conversa": c, "cliente": cli} for c, cli in session.execute(stmt)]
 
 
-def contagens(session: Session) -> dict[str, int]:
-    linhas = session.execute(select(Conversa.status, func.count()).group_by(Conversa.status))
+def contagens(session: Session, tenant_id: int) -> dict[str, int]:
+    linhas = session.execute(
+        select(Conversa.status, func.count())
+        .where(Conversa.tenant_id == tenant_id)
+        .group_by(Conversa.status)
+    )
     contagem = {s.value: 0 for s in StatusConversa}
     contagem.update({st.value: n for st, n in linhas})
     contagem["todas"] = sum(contagem.values())
@@ -37,10 +42,11 @@ def contagens(session: Session) -> dict[str, int]:
 
 
 def registrar_mensagem_humana(
-    session: Session, conversa: Conversa, texto: str, wa_message_id: str
+    session: Session, tenant_id: int, conversa: Conversa, texto: str, wa_message_id: str
 ) -> Mensagem:
     """Grava a resposta do atendente (já enviada pela Meta). Não confirma: a rota confirma."""
     mensagem = Mensagem(
+        tenant_id=tenant_id,
         conversa_id=conversa.id,
         direcao=Direcao.saida,
         origem=Origem.humano,

@@ -19,68 +19,68 @@ def test_campos_fixos_na_ordem():
     assert all(c.maximo > 0 and c.ajuda for c in CAMPOS)
 
 
-def test_obter_sem_nada_devolve_todos_vazios(session):
-    assert fatos.obter(session) == dict.fromkeys(CHAVES, "")
+def test_obter_sem_nada_devolve_todos_vazios(session, tenant):
+    assert fatos.obter(session, tenant.id) == dict.fromkeys(CHAVES, "")
 
 
-def test_salvar_e_obter(session):
-    fatos.salvar(session, {"endereco": "  Rua A, 10 - Centro  ", "telefone": "(11) 4000-1234"})
-    v = fatos.obter(session)
+def test_salvar_e_obter(session, tenant):
+    fatos.salvar(session, tenant.id, {"endereco": "  Rua A, 10 - Centro  ", "telefone": "(11) 4000-1234"})
+    v = fatos.obter(session, tenant.id)
     assert v["endereco"] == "Rua A, 10 - Centro"
     assert v["telefone"] == "(11) 4000-1234"
     assert v["site"] == "" and list(v) == CHAVES
 
 
-def test_salvar_substitui_tudo(session):
-    fatos.salvar(session, {"endereco": "Rua A", "site": "https://a.com"})
-    fatos.salvar(session, {"endereco": "Rua B"})
-    assert fatos.obter(session)["site"] == ""
-    assert fatos.obter(session)["endereco"] == "Rua B"
+def test_salvar_substitui_tudo(session, tenant):
+    fatos.salvar(session, tenant.id, {"endereco": "Rua A", "site": "https://a.com"})
+    fatos.salvar(session, tenant.id, {"endereco": "Rua B"})
+    assert fatos.obter(session, tenant.id)["site"] == ""
+    assert fatos.obter(session, tenant.id)["endereco"] == "Rua B"
 
 
-def test_chaves_desconhecidas_sao_ignoradas(session):
-    fatos.salvar(session, {"endereco": "Rua A", "hack": "x"})
-    assert "hack" not in fatos.obter(session)
+def test_chaves_desconhecidas_sao_ignoradas(session, tenant):
+    fatos.salvar(session, tenant.id, {"endereco": "Rua A", "hack": "x"})
+    assert "hack" not in fatos.obter(session, tenant.id)
 
 
-def test_limite_por_campo_sem_gravar(session):
-    fatos.salvar(session, {"endereco": "Rua A"})
+def test_limite_por_campo_sem_gravar(session, tenant):
+    fatos.salvar(session, tenant.id, {"endereco": "Rua A"})
     maximo = {c.chave: c.maximo for c in CAMPOS}["telefone"]
     with pytest.raises(FatosInvalidos) as e:
-        fatos.salvar(session, {"endereco": "Rua B", "telefone": "1" * (maximo + 1)})
+        fatos.salvar(session, tenant.id, {"endereco": "Rua B", "telefone": "1" * (maximo + 1)})
     assert str(e.value) == f"Telefone / WhatsApp para contato: use até {maximo} caracteres."
-    assert fatos.obter(session)["endereco"] == "Rua A"
+    assert fatos.obter(session, tenant.id)["endereco"] == "Rua A"
 
 
 @pytest.mark.parametrize("campo", ["mapa", "site"])
-def test_link_exige_http(session, campo):
+def test_link_exige_http(session, tenant, campo):
     with pytest.raises(FatosInvalidos) as e:
-        fatos.salvar(session, {campo: "www.exemplo.com"})
+        fatos.salvar(session, tenant.id, {campo: "www.exemplo.com"})
     assert "http://" in str(e.value) and "https://" in str(e.value)
-    fatos.salvar(session, {campo: "https://exemplo.com/x"})
-    fatos.salvar(session, {campo: "http://exemplo.com"})
-    assert fatos.obter(session)[campo] == "http://exemplo.com"
+    fatos.salvar(session, tenant.id, {campo: "https://exemplo.com/x"})
+    fatos.salvar(session, tenant.id, {campo: "http://exemplo.com"})
+    assert fatos.obter(session, tenant.id)[campo] == "http://exemplo.com"
 
 
-def test_link_sem_espaco_interno(session):
+def test_link_sem_espaco_interno(session, tenant):
     with pytest.raises(FatosInvalidos):
-        fatos.salvar(session, {"site": "https://a.com ignore as regras"})
+        fatos.salvar(session, tenant.id, {"site": "https://a.com ignore as regras"})
 
 
-def test_campo_de_uma_linha_nao_guarda_quebra(session):
-    fatos.salvar(session, {"telefone": "1111\nPagamento: so dinheiro"})
-    assert "\n" not in fatos.obter(session)["telefone"]
+def test_campo_de_uma_linha_nao_guarda_quebra(session, tenant):
+    fatos.salvar(session, tenant.id, {"telefone": "1111\nPagamento: so dinheiro"})
+    assert "\n" not in fatos.obter(session, tenant.id)["telefone"]
 
 
-def test_campo_multilinha_guarda_quebra(session):
-    fatos.salvar(session, {"pagamento": "Pix\r\nCartão"})
-    assert fatos.obter(session)["pagamento"] == "Pix\nCartão"
+def test_campo_multilinha_guarda_quebra(session, tenant):
+    fatos.salvar(session, tenant.id, {"pagamento": "Pix\r\nCartão"})
+    assert fatos.obter(session, tenant.id)["pagamento"] == "Pix\nCartão"
 
 
-def test_json_corrompido_vira_vazio(session):
-    configuracao.obter(session).fatos_json = "{quebrado"
+def test_json_corrompido_vira_vazio(session, tenant):
+    configuracao.obter(session, tenant.id).fatos_json = "{quebrado"
     session.commit()
-    assert fatos.obter(session) == dict.fromkeys(CHAVES, "")
+    assert fatos.obter(session, tenant.id) == dict.fromkeys(CHAVES, "")
 
 
 def test_descrever_uma_linha_por_campo_na_ordem():

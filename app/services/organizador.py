@@ -129,8 +129,8 @@ def organizar(llm: LLM, texto: str) -> ResultadoOrganizacao:
     return ResultadoOrganizacao(nos, lacunas, numeros_ausentes(texto, nos))
 
 
-def organizar_e_gravar(session: Session, llm: LLM) -> ResultadoOrganizacao:
+def organizar_e_gravar(session: Session, tenant_id: int, llm: LLM) -> ResultadoOrganizacao:
     """Organiza `informacoes_texto` e substitui o rascunho (zera `arvore_editada`)."""
-    resultado = organizar(llm, configuracao.obter(session).informacoes_texto)
-    conhecimento.substituir(session, RASCUNHO, resultado.nos)
+    resultado = organizar(llm, configuracao.obter(session, tenant_id).informacoes_texto)
+    conhecimento.substituir(session, tenant_id, RASCUNHO, resultado.nos)
     return resultado

@@ -52,6 +52,16 @@ def session(engine):
 
 
 @pytest.fixture()
+def tenant(session):
+    from app.models.tenant import Tenant
+
+    t = Tenant(slug="teste", nome="Negócio de teste")
+    session.add(t)
+    session.commit()
+    return t
+
+
+@pytest.fixture()
 def fake_llm():
     return FakeLLMRecuperador(padrao="Abrimos às 18h.")
 

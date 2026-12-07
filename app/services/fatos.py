@@ -66,10 +66,10 @@ def _linha_unica(texto: str) -> str:
     return " ".join(texto.split())
 
 
-def obter(session: Session) -> dict[str, str]:
+def obter(session: Session, tenant_id: int) -> dict[str, str]:
     """Todos os campos, na ordem de CAMPOS ("" quando não cadastrado)."""
     try:
-        bruto = json.loads(configuracao.obter(session).fatos_json or "{}")
+        bruto = json.loads(configuracao.obter(session, tenant_id).fatos_json or "{}")
     except ValueError:
         bruto = {}
     if not isinstance(bruto, dict):
@@ -95,11 +95,11 @@ def _limpar(campo: Campo, valor: str) -> str:
     return valor
 
 
-def salvar(session: Session, valores: dict[str, str]) -> dict[str, str]:
+def salvar(session: Session, tenant_id: int, valores: dict[str, str]) -> dict[str, str]:
     """Valida e grava todos os campos (a rota confirma); ausentes ficam vazios.
     Levanta `FatosInvalidos` sem gravar nada."""
     limpo = {c.chave: _limpar(c, valores.get(c.chave, "")) for c in CAMPOS}
-    configuracao.obter(session).fatos_json = json.dumps(limpo, ensure_ascii=False)
+    configuracao.obter(session, tenant_id).fatos_json = json.dumps(limpo, ensure_ascii=False)
     return limpo
 
 

@@ -67,10 +67,10 @@ def _ler(texto: str) -> dict[int, tuple[time, time] | None]:
     return dias
 
 
-def obter(session: Session) -> Horario:
+def obter(session: Session, tenant_id: int) -> Horario:
     from app.services import configuracao  # import tardio: configuracao usa os padrões daqui
 
-    cfg = configuracao.obter(session)
+    cfg = configuracao.obter(session, tenant_id)
     try:
         dias = _ler(cfg.horario_json)
     except (ValueError, TypeError, AttributeError, IndexError):  # vazio ou corrompido
@@ -79,7 +79,7 @@ def obter(session: Session) -> Horario:
 
 
 def salvar(
-    session: Session, dias: dict[int, tuple[str | time, str | time] | None]
+    session: Session, tenant_id: int, dias: dict[int, tuple[str | time, str | time] | None]
 ) -> Horario:
     """Valida e grava (a rota confirma). Levanta `HorarioInvalidoConfig` sem gravar nada."""
     from app.services import configuracao
@@ -98,7 +98,7 @@ def salvar(
         limpo[d] = (abre, fecha)
     if not any(limpo.values()):
         raise HorarioInvalidoConfig("Marque ao menos um dia como aberto.")
-    cfg = configuracao.obter(session)
+    cfg = configuracao.obter(session, tenant_id)
     cfg.horario_json = _serializar(limpo)
     return Horario(dias=limpo)
 

@@ -8,8 +8,8 @@ from sqlalchemy.orm import Session
 from app.services import configuracao
 
 
-def seed(session: Session) -> None:
-    configuracao.obter(session)
+def seed(session: Session, tenant_id: int) -> None:
+    configuracao.obter(session, tenant_id)
 
 
 if __name__ == "__main__":

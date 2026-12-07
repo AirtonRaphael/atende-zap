@@ -46,10 +46,12 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-def trecho_atendido(session: Session, conversa: Conversa) -> list[Mensagem]:
+def trecho_atendido(session: Session, tenant_id: int, conversa: Conversa) -> list[Mensagem]:
     """3 mensagens antes da transferência e todas as depois (em ordem)."""
     mensagens = list(session.scalars(
-        select(Mensagem).where(Mensagem.conversa_id == conversa.id).order_by(Mensagem.id)
+        select(Mensagem)
+        .where(Mensagem.tenant_id == tenant_id, Mensagem.conversa_id == conversa.id)
+        .order_by(Mensagem.id)
     ))
     inicio = None
     if conversa.transferida_em is not None:
@@ -99,59 +101,65 @@ def extrair(llm: LLM, trecho: list[Mensagem], indice: str) -> list[tuple[str, st
     return pares[:MAXIMO_POR_CONVERSA]
 
 
-def gerar_ao_devolver(session: Session, llm: LLM, conversa: Conversa) -> int:
+def gerar_ao_devolver(session: Session, tenant_id: int, llm: LLM, conversa: Conversa) -> int:
     """Cria aprendizados pendentes a partir do atendimento humano. Nunca levanta por falha da IA."""
-    trecho = trecho_atendido(session, conversa)
+    trecho = trecho_atendido(session, tenant_id, conversa)
     if not any(m.origem == Origem.humano for m in trecho):
         return 0
-    indice = conhecimento.indice(conhecimento.ler(session, conhecimento.PUBLICADO))
+    indice = conhecimento.indice(conhecimento.ler(session, tenant_id, conhecimento.PUBLICADO))
     try:
         pares = extrair(llm, trecho, indice)
     except (LLMError, OrganizacaoInvalida):
         return 0
     for pergunta, resposta, caminho in pares:
         session.add(Aprendizado(
-            conversa_id=conversa.id, pergunta=pergunta, resposta=resposta,
+            tenant_id=tenant_id, conversa_id=conversa.id, pergunta=pergunta, resposta=resposta,
             caminho_sugerido=caminho, status=PENDENTE,
         ))
     return len(pares)
 
 
-def pendentes(session: Session) -> list[Aprendizado]:
+def pendentes(session: Session, tenant_id: int) -> list[Aprendizado]:
     return list(session.scalars(
-        select(Aprendizado).where(Aprendizado.status == PENDENTE).order_by(Aprendizado.id)
+        select(Aprendizado)
+        .where(Aprendizado.tenant_id == tenant_id, Aprendizado.status == PENDENTE)
+        .order_by(Aprendizado.id)
     ))
 
 
-def contar_pendentes(session: Session, conversa_id: int | None = None) -> int:
+def contar_pendentes(session: Session, tenant_id: int, conversa_id: int | None = None) -> int:
     """Total de pendentes; com `conversa_id`, só os dessa conversa."""
-    stmt = select(func.count()).select_from(Aprendizado).where(Aprendizado.status == PENDENTE)
+    stmt = (
+        select(func.count()).select_from(Aprendizado)
+        .where(Aprendizado.tenant_id == tenant_id, Aprendizado.status == PENDENTE)
+    )
     if conversa_id is not None:
         stmt = stmt.where(Aprendizado.conversa_id == conversa_id)
     return session.scalar(stmt) or 0
 
 
-def _pendente(session: Session, aprendizado_id: int) -> Aprendizado:
+def _pendente(session: Session, tenant_id: int, aprendizado_id: int) -> Aprendizado:
     a = session.get(Aprendizado, aprendizado_id)
-    if a is None or a.status != PENDENTE:
+    if a is None or a.tenant_id != tenant_id or a.status != PENDENTE:
         raise ValueError("Este aprendizado não está mais pendente.")
     return a
 
 
 def aprovar(
-    session: Session, aprendizado_id: int, pergunta: str, resposta: str, caminho: str
+    session: Session, tenant_id: int, aprendizado_id: int, pergunta: str, resposta: str,
+    caminho: str,
 ) -> None:
     """Publica o par (editável) na árvore e no texto livre, para a reorganização preservá-lo.
 
     Se o texto livre estouraria TEXTO_MAX, levanta ValueError sem gravar nada.
     """
-    a = _pendente(session, aprendizado_id)
+    a = _pendente(session, tenant_id, aprendizado_id)
     pergunta, resposta = pergunta.strip(), resposta.strip()
     if not pergunta or not resposta:
         raise ValueError("Pergunta e resposta não podem ficar vazias.")
     caminho = _caminho_valido(caminho)
     par = f"P: {pergunta}\nR: {resposta}"
-    cfg = configuracao.obter(session)
+    cfg = configuracao.obter(session, tenant_id)
     texto = cfg.informacoes_texto or ""
     if CABECALHO in texto:
         novo = f"{texto.rstrip()}\n\n{par}"
@@ -163,11 +171,11 @@ def aprovar(
             "Reduza o texto em Informações antes de aprovar."
         )
     # árvore, texto livre e status: um único commit na rota, juntos ou nada
-    conhecimento.anexar(session, caminho, par)
+    conhecimento.anexar(session, tenant_id, caminho, par)
     cfg.informacoes_texto = novo
     a.pergunta, a.resposta, a.caminho_sugerido = pergunta, resposta, caminho
     a.status = APROVADO
 
 
-def descartar(session: Session, aprendizado_id: int) -> None:
-    _pendente(session, aprendizado_id).status = DESCARTADO
+def descartar(session: Session, tenant_id: int, aprendizado_id: int) -> None:
+    _pendente(session, tenant_id, aprendizado_id).status = DESCARTADO

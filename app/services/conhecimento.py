@@ -48,10 +48,10 @@ def _profundidade(nos: list[No]) -> int:
     return 1 + max((_profundidade(n.filhos) for n in nos), default=0) if nos else 0
 
 
-def ler(session: Session, versao: str) -> list[No]:
+def ler(session: Session, tenant_id: int, versao: str) -> list[No]:
     linhas = session.scalars(
         select(NoConhecimento)
-        .where(NoConhecimento.versao == versao)
+        .where(NoConhecimento.tenant_id == tenant_id, NoConhecimento.versao == versao)
         .order_by(NoConhecimento.ordem, NoConhecimento.id)
     ).all()
     por_id = {r.id: No(r.titulo, r.conteudo, [], r.id) for r in linhas}
@@ -62,43 +62,47 @@ def ler(session: Session, versao: str) -> list[No]:
     return raiz
 
 
-def _gravar(session: Session, versao: str, nos: list[No], pai_id: int | None) -> None:
+def _gravar(
+    session: Session, tenant_id: int, versao: str, nos: list[No], pai_id: int | None
+) -> None:
     for ordem, no in enumerate(nos):
         linha = NoConhecimento(
-            versao=versao, pai_id=pai_id, titulo=limpar_titulo(no.titulo), conteudo=no.conteudo,
-            ordem=ordem,
+            tenant_id=tenant_id, versao=versao, pai_id=pai_id, titulo=limpar_titulo(no.titulo),
+            conteudo=no.conteudo, ordem=ordem,
         )
         session.add(linha)
         session.flush()
         no.id = linha.id
-        _gravar(session, versao, no.filhos, linha.id)
+        _gravar(session, tenant_id, versao, no.filhos, linha.id)
 
 
-def substituir(session: Session, versao: str, nos: list[No]) -> None:
+def substituir(session: Session, tenant_id: int, versao: str, nos: list[No]) -> None:
     """Apaga a versão e grava a nova árvore."""
     if _profundidade(nos) > PROFUNDIDADE_MAX:
         raise ValueError(f"A árvore passa de {PROFUNDIDADE_MAX} níveis.")
     session.execute(
         delete(NoConhecimento)
-        .where(NoConhecimento.versao == versao)
+        .where(NoConhecimento.tenant_id == tenant_id, NoConhecimento.versao == versao)
         .execution_options(synchronize_session=False)
     )
     session.expire_all()
-    _gravar(session, versao, nos, None)
+    _gravar(session, tenant_id, versao, nos, None)
     if versao == RASCUNHO:  # nova organização: edições manuais anteriores já entraram nela
-        configuracao.obter(session).arvore_editada = False
+        configuracao.obter(session, tenant_id).arvore_editada = False
 
 
-def publicar(session: Session) -> None:
+def publicar(session: Session, tenant_id: int) -> None:
     """Rascunho vira o publicado; o rascunho fica vazio."""
     rascunho = session.scalars(
-        select(NoConhecimento).where(NoConhecimento.versao == RASCUNHO)
+        select(NoConhecimento).where(
+            NoConhecimento.tenant_id == tenant_id, NoConhecimento.versao == RASCUNHO
+        )
     ).all()
     if not rascunho:
         raise SemRascunho("Não há rascunho para publicar.")
     session.execute(
         delete(NoConhecimento)
-        .where(NoConhecimento.versao == PUBLICADO)
+        .where(NoConhecimento.tenant_id == tenant_id, NoConhecimento.versao == PUBLICADO)
         .execution_options(synchronize_session=False)
     )
     session.expire_all()
@@ -106,16 +110,16 @@ def publicar(session: Session) -> None:
         linha.versao = PUBLICADO
 
 
-def editar_no(session: Session, no_id: int, titulo: str, conteudo: str) -> None:
+def editar_no(session: Session, tenant_id: int, no_id: int, titulo: str, conteudo: str) -> None:
     linha = session.get(NoConhecimento, no_id)
-    if linha is None or linha.versao != RASCUNHO:
+    if linha is None or linha.tenant_id != tenant_id or linha.versao != RASCUNHO:
         raise ValueError("Só dá para editar nós do rascunho.")
     novo_titulo = limpar_titulo(titulo)
     if not novo_titulo:
         raise ValueError("O título do tópico não pode ficar vazio.")
     linha.titulo = novo_titulo
     linha.conteudo = conteudo
-    configuracao.obter(session).arvore_editada = True
+    configuracao.obter(session, tenant_id).arvore_editada = True
 
 
 def caminhos(nos: list[No], prefixo: str = "") -> list[str]:
@@ -157,21 +161,27 @@ def _partes(caminho: str) -> list[str]:
     return [p.strip() for p in caminho.split(SEPARADOR.strip()) if p.strip()]
 
 
-def _anexar_na_versao(session: Session, versao: str, partes: list[str], texto: str) -> None:
+def _anexar_na_versao(
+    session: Session, tenant_id: int, versao: str, partes: list[str], texto: str
+) -> None:
     pai_id: int | None = None
     linha: NoConhecimento | None = None
     for parte in partes:
         irmaos = session.scalars(
             select(NoConhecimento)
-            .where(NoConhecimento.versao == versao, NoConhecimento.pai_id == pai_id)
+            .where(
+                NoConhecimento.tenant_id == tenant_id,
+                NoConhecimento.versao == versao,
+                NoConhecimento.pai_id == pai_id,
+            )
             .order_by(NoConhecimento.ordem, NoConhecimento.id)
         ).all()
         alvo = normalizar(parte)
         linha = next((i for i in irmaos if normalizar(i.titulo) == alvo), None)
         if linha is None:
             linha = NoConhecimento(
-                versao=versao, pai_id=pai_id, titulo=parte[:120], conteudo="",
-                ordem=len(irmaos),
+                tenant_id=tenant_id, versao=versao, pai_id=pai_id, titulo=parte[:120],
+                conteudo="", ordem=len(irmaos),
             )
             session.add(linha)
             session.flush()
@@ -180,14 +190,18 @@ def _anexar_na_versao(session: Session, versao: str, partes: list[str], texto: s
     linha.conteudo = f"{linha.conteudo}\n{texto}" if linha.conteudo else texto
 
 
-def anexar(session: Session, caminho: str, texto: str) -> None:
+def anexar(session: Session, tenant_id: int, caminho: str, texto: str) -> None:
     """Acrescenta `texto` ao nó do caminho, criando os que faltam, no publicado e no
     rascunho (se houver um). Quem chama confirma a transação."""
     partes = _partes(caminho)
     if not partes or len(partes) > PROFUNDIDADE_MAX:
         raise ValueError("Caminho inválido.")
     versoes = [PUBLICADO]
-    if session.scalar(select(NoConhecimento.id).where(NoConhecimento.versao == RASCUNHO).limit(1)):
+    if session.scalar(
+        select(NoConhecimento.id)
+        .where(NoConhecimento.tenant_id == tenant_id, NoConhecimento.versao == RASCUNHO)
+        .limit(1)
+    ):
         versoes.append(RASCUNHO)
     for versao in versoes:
-        _anexar_na_versao(session, versao, partes, texto)
+        _anexar_na_versao(session, tenant_id, versao, partes, texto)

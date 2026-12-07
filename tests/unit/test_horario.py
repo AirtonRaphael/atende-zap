@@ -18,50 +18,50 @@ def _dias(**abertos):
     return base
 
 
-def test_linha_nova_nasce_com_valores_iniciais_do_settings(session, monkeypatch):
+def test_linha_nova_nasce_com_valores_iniciais_do_settings(session, tenant, monkeypatch):
     monkeypatch.setattr(settings, "agenda_abre", "08:30")
     monkeypatch.setattr(settings, "agenda_fecha", "17:00")
     monkeypatch.setattr(settings, "agenda_dias", "0,2")
-    cfg = configuracao.obter(session)
+    cfg = configuracao.obter(session, tenant.id)
     assert not hasattr(cfg, "agenda_duracao_min")
     assert json.loads(cfg.horario_json) == {
         "0": ["08:30", "17:00"], "1": None, "2": ["08:30", "17:00"],
         "3": None, "4": None, "5": None, "6": None,
     }
-    h = horario.obter(session)
+    h = horario.obter(session, tenant.id)
     assert h.dias[0] == (T(8, 30), T(17, 0)) and h.dias[1] is None
 
 
-def test_obter_sem_linha_cria_com_padrao(session):
-    h = horario.obter(session)
+def test_obter_sem_linha_cria_com_padrao(session, tenant):
+    h = horario.obter(session, tenant.id)
     assert [d for d, v in h.dias.items() if v] == [0, 1, 2, 3, 4, 5]
     assert h.dias[0] == (T(9, 0), T(18, 0))
 
 
-def test_obter_linha_antiga_sem_horario_usa_padrao(session):
-    session.add(Configuracao(id=1, negocio_nome="X"))
+def test_obter_linha_antiga_sem_horario_usa_padrao(session, tenant):
+    session.add(Configuracao(tenant_id=tenant.id, negocio_nome="X"))
     session.commit()
     session.execute(text("UPDATE configuracao SET horario_json = ''"))
     session.commit()
-    assert horario.obter(session).dias[6] is None
+    assert horario.obter(session, tenant.id).dias[6] is None
 
 
-def test_salvar_e_obter(session):
+def test_salvar_e_obter(session, tenant):
     horario.salvar(
-        session,
+        session, tenant.id,
         _dias(d0=("09:00", "18:00"), d5=("09:00", "13:00")),
     )
     session.commit()
     session.expire_all()
-    h = horario.obter(session)
+    h = horario.obter(session, tenant.id)
     assert h == Horario(
         dias=_dias(d0=(T(9), T(18)), d5=(T(9), T(13)))
     )
 
 
-def test_salvar_aceita_time(session):
-    horario.salvar(session, _dias(d1=(T(10), T(12))))
-    assert horario.obter(session).dias[1] == (T(10), T(12))
+def test_salvar_aceita_time(session, tenant):
+    horario.salvar(session, tenant.id, _dias(d1=(T(10), T(12))))
+    assert horario.obter(session, tenant.id).dias[1] == (T(10), T(12))
 
 
 @pytest.mark.parametrize(
@@ -75,11 +75,11 @@ def test_salvar_aceita_time(session):
         (_dias(d0=("", "")), "HH:MM"),
     ],
 )
-def test_validacao(session, dias, trecho):
-    horario.salvar(session, _dias(d2=("09:00", "12:00")))
+def test_validacao(session, tenant, dias, trecho):
+    horario.salvar(session, tenant.id, _dias(d2=("09:00", "12:00")))
     with pytest.raises(HorarioInvalidoConfig, match=trecho):
-        horario.salvar(session, dias)
-    assert horario.obter(session).dias[2] == (T(9), T(12))  # nada gravado
+        horario.salvar(session, tenant.id, dias)
+    assert horario.obter(session, tenant.id).dias[2] == (T(9), T(12))  # nada gravado
 
 
 def test_descrever_agrupa_dias_consecutivos():

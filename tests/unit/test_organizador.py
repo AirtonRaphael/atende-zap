@@ -72,25 +72,25 @@ def test_texto_vazio_ou_acima_do_limite_levanta():
     assert llm.chamadas == []
 
 
-def test_organizar_e_gravar_substitui_rascunho_e_zera_editada(session):
-    conhecimento.substituir(session, RASCUNHO, [No("Velho")])
-    cfg = configuracao.obter(session)
+def test_organizar_e_gravar_substitui_rascunho_e_zera_editada(session, tenant):
+    conhecimento.substituir(session, tenant.id, RASCUNHO, [No("Velho")])
+    cfg = configuracao.obter(session, tenant.id)
     cfg.informacoes_texto = TEXTO
     cfg.arvore_editada = True
     session.commit()
-    res = organizador.organizar_e_gravar(session, FakeLLM([_json(ARVORE)]))
-    assert [n.titulo for n in conhecimento.ler(session, RASCUNHO)] == ["Preços", "Horário"]
+    res = organizador.organizar_e_gravar(session, tenant.id, FakeLLM([_json(ARVORE)]))
+    assert [n.titulo for n in conhecimento.ler(session, tenant.id, RASCUNHO)] == ["Preços", "Horário"]
     assert res.lacunas == []
-    assert configuracao.obter(session).arvore_editada is False
+    assert configuracao.obter(session, tenant.id).arvore_editada is False
 
 
-def test_organizar_e_gravar_invalido_nao_substitui(session):
-    conhecimento.substituir(session, RASCUNHO, [No("Velho")])
-    configuracao.obter(session).informacoes_texto = TEXTO
+def test_organizar_e_gravar_invalido_nao_substitui(session, tenant):
+    conhecimento.substituir(session, tenant.id, RASCUNHO, [No("Velho")])
+    configuracao.obter(session, tenant.id).informacoes_texto = TEXTO
     session.commit()
     with pytest.raises(OrganizacaoInvalida):
-        organizador.organizar_e_gravar(session, FakeLLM(["lixo"]))
-    assert [n.titulo for n in conhecimento.ler(session, RASCUNHO)] == ["Velho"]
+        organizador.organizar_e_gravar(session, tenant.id, FakeLLM(["lixo"]))
+    assert [n.titulo for n in conhecimento.ler(session, tenant.id, RASCUNHO)] == ["Velho"]
 
 
 def test_tres_niveis_com_folhas_filhos_vazio_passa():

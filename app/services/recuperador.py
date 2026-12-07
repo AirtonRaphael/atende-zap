@@ -86,15 +86,15 @@ class Base:
         return self.dados + "\n\n" + (self.arvore or SEM_ARVORE)
 
 
-def carregar_base(session: Session) -> Base:
-    valores = fatos.obter(session)
-    nos = conhecimento.ler(session, conhecimento.PUBLICADO)
+def carregar_base(session: Session, tenant_id: int) -> Base:
+    valores = fatos.obter(session, tenant_id)
+    nos = conhecimento.ler(session, tenant_id, conhecimento.PUBLICADO)
     arvore = conhecimento.texto_completo(nos)
     return Base(corpo_arvore=conhecimento.texto_conteudo(nos),
         fatos=valores,
         fatos_txt=fatos.descrever(valores),
-        servicos_txt=servicos.descrever(servicos.listar(session)),
-        horario_txt=horario.descrever(horario.obter(session)),
+        servicos_txt=servicos.descrever(servicos.listar(session, tenant_id)),
+        horario_txt=horario.descrever(horario.obter(session, tenant_id)),
         arvore=arvore,
     )
 

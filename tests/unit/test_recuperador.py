@@ -12,16 +12,17 @@ from tests.unit.recuperacao import rec
 
 
 @pytest.fixture()
-def base(session):
-    gravar(session, abre="18:00", fecha="21:00")
-    servicos.salvar_lista(session, [
+def base(session, tenant):
+    gravar(session, tenant.id, abre="18:00", fecha="21:00")
+    servicos.salvar_lista(session, tenant.id, [
         {"nome": "Limpeza de pele", "preco": "120", "duracao_min": "60"},
     ])
     fatos.salvar(
-        session, {"endereco": "Rua das Acácias, 120, sala 3", "telefone": "(11) 4000-1234"}
+        session, tenant.id,
+        {"endereco": "Rua das Acácias, 120, sala 3", "telefone": "(11) 4000-1234"},
     )
-    publicar_demo(session)
-    return carregar_base(session)
+    publicar_demo(session, tenant.id)
+    return carregar_base(session, tenant.id)
 
 
 def _resp(texto, consumo=None):
@@ -34,10 +35,10 @@ def _recuperar(base, saida, atual="onde fica?", contexto=()):
     return llm, recuperar(llm, base, list(contexto), atual)
 
 
-def test_base_junta_formulario_servicos_horario_e_so_a_arvore_publicada(session):
-    conhecimento.substituir(session, RASCUNHO, [No("Rascunho", "segredo do rascunho")])
-    conhecimento.substituir(session, PUBLICADO, [No("Entrega", "Entregamos em até 5 km.")])
-    b = carregar_base(session)
+def test_base_junta_formulario_servicos_horario_e_so_a_arvore_publicada(session, tenant):
+    conhecimento.substituir(session, tenant.id, RASCUNHO, [No("Rascunho", "segredo do rascunho")])
+    conhecimento.substituir(session, tenant.id, PUBLICADO, [No("Entrega", "Entregamos em até 5 km.")])
+    b = carregar_base(session, tenant.id)
     assert "Dados confirmados do negócio" in b.dados and "Serviços" in b.dados
     assert "Horário de funcionamento" in b.dados
     assert "Entregamos em até 5 km." in b.completo and "Entregamos" not in b.dados
@@ -125,11 +126,11 @@ def test_campo_vazio_so_aceita_trecho_da_arvore(base):
         assert r.transferir is True
 
 
-def test_titulo_de_secao_da_arvore_nao_vale_pelo_campo_vazio(session, base):
+def test_titulo_de_secao_da_arvore_nao_vale_pelo_campo_vazio(session, tenant, base):
     conhecimento.substituir(
-        session, PUBLICADO, [No("Formas de pagamento", "Pix e cartão aceitos.")]
+        session, tenant.id, PUBLICADO, [No("Formas de pagamento", "Pix e cartão aceitos.")]
     )
-    b = carregar_base(session)
+    b = carregar_base(session, tenant.id)
     _, r = _recuperar(b, rec("informacao", campos=["site"], trechos=["Formas de pagamento"]))
     assert r.trechos != () and r.transferir is True
     _, r = _recuperar(b, rec("informacao", campos=["site"], trechos=["Pix e cartão aceitos."]))

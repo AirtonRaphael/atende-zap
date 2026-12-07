@@ -142,6 +142,7 @@ def _bloco_verificado(base: Base, rec: Recuperacao | None) -> str:
 
 def montar_mensagens(
     session: Session,
+    tenant_id: int,
     conversa: Conversa,
     negocio: str,
     agora: datetime,
@@ -150,7 +151,7 @@ def montar_mensagens(
     historico: list[Mensagem] | None = None,
 ) -> Mensagens:
     historico = _historico(session, conversa) if historico is None else historico
-    base = base or recuperador.carregar_base(session)
+    base = base or recuperador.carregar_base(session, tenant_id)
     sistema = PROMPT_SISTEMA.format(negocio=negocio, conhecimento=base.dados)
     msgs: Mensagens = [
         {"role": "system", "content": sistema},
@@ -218,6 +219,7 @@ def _respostas_na_ultima_hora(session: Session, conversa: Conversa, agora: datet
 
 def responder(
     session: Session,
+    tenant_id: int,
     llm: LLM,
     calendario: CalendarClient,
     conversa: Conversa,
@@ -250,10 +252,10 @@ def responder(
         log.warning("conversa %s: limite de respostas por hora atingido", conversa.id)
         return transferir(MotivoTransferencia.limite_hora)
 
-    negocio = configuracao.obter(session).negocio_nome
-    base = recuperador.carregar_base(session)
+    negocio = configuracao.obter(session, tenant_id).negocio_nome
+    base = recuperador.carregar_base(session, tenant_id)
     historico = _historico(session, conversa)
-    ctx = Contexto(session, calendario, telefone, nome, agora)
+    ctx = Contexto(session, tenant_id, calendario, telefone, nome, agora)
 
     # 1. recuperador: acha e valida a evidência; quem decide transferir é o código
     anteriores, atual = _contexto_recuperador(historico)
@@ -278,7 +280,7 @@ def responder(
         return transferir(MotivoTransferencia.sem_fundamento)
 
     # 2. agente principal, só com o que foi verificado
-    msgs = montar_mensagens(session, conversa, negocio, agora, base, rec, historico)
+    msgs = montar_mensagens(session, tenant_id, conversa, negocio, agora, base, rec, historico)
     momento = _momento(agora)
     resultados: list[str] = []
 

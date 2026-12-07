@@ -2,6 +2,7 @@
 import secrets
 from dataclasses import dataclass
 
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -29,11 +30,11 @@ class Alteracao:
     llm_chave: str | None = None
 
 
-def obter(session: Session) -> Configuracao:
-    cfg = session.get(Configuracao, 1)
+def obter(session: Session, tenant_id: int) -> Configuracao:
+    cfg = session.scalar(select(Configuracao).where(Configuracao.tenant_id == tenant_id))
     if cfg is None:
         cfg = Configuracao(
-            id=1,
+            tenant_id=tenant_id,
             negocio_nome="Meu negócio",
             whatsapp_verify_token=secrets.token_urlsafe(18),
             horario_json=horario.padrao_json(),
@@ -43,14 +44,14 @@ def obter(session: Session) -> Configuracao:
             session.commit()
         except IntegrityError:  # outra requisição criou a linha primeiro
             session.rollback()
-            cfg = session.get(Configuracao, 1)
+            cfg = session.scalar(select(Configuracao).where(Configuracao.tenant_id == tenant_id))
     return cfg
 
 
-def atualizar(session: Session, alt: Alteracao) -> Configuracao:
+def atualizar(session: Session, tenant_id: int, alt: Alteracao) -> Configuracao:
     """Grava a alteração. Levanta `ChaveDoNovoProvedor` (sem gravar nada) se o provedor
     de IA muda, há chave guardada e nenhuma nova foi informada."""
-    cfg = obter(session)
+    cfg = obter(session, tenant_id)
     novo_provedor = (alt.llm_provedor or "").strip()
     nova_chave = (alt.llm_chave or "").strip()
     if (

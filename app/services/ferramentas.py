@@ -32,6 +32,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class Contexto:
     session: Session
+    tenant_id: int
     calendario: CalendarClient
     telefone: str
     nome: str | None
@@ -113,10 +114,12 @@ class _ServicoNaoEncontrado(Exception):
 
 def _servico(ctx: Contexto, args: dict) -> servicos.Servico:
     nome = _texto(args, "servico")
-    achado = servicos.buscar(ctx.session, nome)
+    achado = servicos.buscar(ctx.session, ctx.tenant_id, nome)
     if achado is None:
-        proximos = servicos.sugestoes(ctx.session, nome)
-        raise _ServicoNaoEncontrado(proximos or [s.nome for s in servicos.listar(ctx.session)])
+        proximos = servicos.sugestoes(ctx.session, ctx.tenant_id, nome)
+        raise _ServicoNaoEncontrado(
+            proximos or [s.nome for s in servicos.listar(ctx.session, ctx.tenant_id)]
+        )
     return achado
 
 
@@ -132,7 +135,9 @@ def _consultar(ctx: Contexto, args: dict) -> dict:
         raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
     servico = _servico(ctx, args)
     duracao = servico.duracao_min
-    livres = horarios_livres(ctx.session, ctx.calendario, dia, duracao, agora=ctx.agora)
+    livres = horarios_livres(
+        ctx.session, ctx.tenant_id, ctx.calendario, dia, duracao, agora=ctx.agora
+    )
     resposta: dict = {
         "data": dia.isoformat(), "servico": servico.nome, "duracao_min": duracao,
         "livres": [h.strftime("%H:%M") for h in livres],
@@ -140,11 +145,12 @@ def _consultar(ctx: Contexto, args: dict) -> dict:
     if not livres:
         # sem isto o modelo vê só "[]" e diz "verifiquei e não há horários" até para dia fechado
         motivo = motivo_sem_horarios(
-            ctx.session, ctx.calendario, dia, ctx.agora, livres=livres, duracao_min=duracao
+            ctx.session, ctx.tenant_id, ctx.calendario, dia, ctx.agora, livres=livres,
+            duracao_min=duracao,
         )
         resposta["motivo"] = motivo or "sem vagas"
         if motivo == "dia fechado":
-            abertos = horario.obter(ctx.session).abertos()
+            abertos = horario.obter(ctx.session, ctx.tenant_id).abertos()
             resposta["dias_abertos"] = [horario.NOMES_DIAS[d] for d in abertos]
     return resposta
 
@@ -171,7 +177,7 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
     # a idempotência (pedido repetido do mesmo cliente) é de `agenda.agendar`
     reserva = agendar(
-        ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome,
+        ctx.session, ctx.tenant_id, ctx.calendario, ctx.telefone, inicio, nome=nome,
         duracao_min=servico.duracao_min, servico=servico.nome, agora=ctx.agora,
     )
     ag = reserva.agendamento

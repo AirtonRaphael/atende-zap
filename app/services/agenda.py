@@ -43,8 +43,9 @@ def como_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
-def conflito_local(session: Session, inicio: datetime, fim: datetime) -> bool:
+def conflito_local(session: Session, tenant_id: int, inicio: datetime, fim: datetime) -> bool:
     stmt = select(Agendamento.id).where(
+        Agendamento.tenant_id == tenant_id,
         Agendamento.status == STATUS_CONFIRMADO,
         Agendamento.inicio < fim,
         Agendamento.fim > inicio,
@@ -53,13 +54,14 @@ def conflito_local(session: Session, inicio: datetime, fim: datetime) -> bool:
 
 
 def agendamento_proprio(
-    session: Session, telefone: str, inicio: datetime
+    session: Session, tenant_id: int, telefone: str, inicio: datetime
 ) -> Agendamento | None:
     """Reserva confirmada deste mesmo cliente exatamente neste início (para ser idempotente)."""
     stmt = (
         select(Agendamento)
         .join(Cliente, Cliente.id == Agendamento.cliente_id)
         .where(
+            Agendamento.tenant_id == tenant_id,
             Cliente.telefone == telefone,
             Agendamento.status == STATUS_CONFIRMADO,
             Agendamento.inicio == inicio.astimezone(UTC),
@@ -70,12 +72,12 @@ def agendamento_proprio(
 
 
 def _reserva_idempotente(
-    session: Session, telefone: str, inicio: datetime, fim: datetime
+    session: Session, tenant_id: int, telefone: str, inicio: datetime, fim: datetime
 ) -> Reserva | None:
     """Reserva confirmada deste cliente neste início. Repetir o pedido (mesmo `fim`) devolve a
     que já existe; outra duração no mesmo início é conflito. Outro início que sobreponha a
     própria reserva não passa por aqui: é conflito comum."""
-    existente = agendamento_proprio(session, telefone, inicio)
+    existente = agendamento_proprio(session, tenant_id, telefone, inicio)
     if existente is None:
         return None
     if como_utc(existente.fim) != fim:
@@ -85,6 +87,7 @@ def _reserva_idempotente(
 
 def agendar(
     session: Session,
+    tenant_id: int,
     calendario: CalendarClient,
     telefone: str,
     inicio: datetime,
@@ -112,7 +115,7 @@ def agendar(
         raise HorarioInvalido("Informe o horário com fuso (ex.: 2026-12-10T19:00:00-03:00)")
     agora = agora or datetime.now(UTC)
     inicio = inicio.astimezone(UTC)
-    expediente = horario.obter(session)
+    expediente = horario.obter(session, tenant_id)
     fim = inicio + timedelta(minutes=duracao_min or parametros.duracao_min)
 
     if inicio <= agora:
@@ -123,26 +126,26 @@ def agendar(
     if not _no_horario_de_atendimento(expediente, inicio, fim, parametros):
         raise HorarioInvalido("Fora do horário de atendimento")
 
-    repetido = _reserva_idempotente(session, telefone, inicio, fim)
+    repetido = _reserva_idempotente(session, tenant_id, telefone, inicio, fim)
     if repetido is not None:
         return repetido
 
     # banco primeiro: barato e pega reservas que o provedor ainda não refletiu
-    if conflito_local(session, inicio, fim) or not calendario.livre(inicio, fim):
+    if conflito_local(session, tenant_id, inicio, fim) or not calendario.livre(inicio, fim):
         raise HorarioIndisponivel(MSG_INDISPONIVEL)
 
-    cliente = obter_cliente(session, telefone, nome)
+    cliente = obter_cliente(session, tenant_id, telefone, nome)
     quem = cliente.nome or telefone
     agendamento = Agendamento(
-        cliente_id=cliente.id, provedor=calendario.nome, evento_id=None, inicio=inicio, fim=fim,
-        status=STATUS_CONFIRMADO, servico=servico,
+        tenant_id=tenant_id, cliente_id=cliente.id, provedor=calendario.nome, evento_id=None,
+        inicio=inicio, fim=fim, status=STATUS_CONFIRMADO, servico=servico,
     )
     session.add(agendamento)
     try:
         session.flush()  # reserva o horário (índice único) antes de criar o evento
     except IntegrityError:
         session.rollback()  # perdeu a corrida para outra chamada que já gravou este início
-        repetido = _reserva_idempotente(session, telefone, inicio, fim)
+        repetido = _reserva_idempotente(session, tenant_id, telefone, inicio, fim)
         if repetido is not None:
             return repetido
         raise HorarioIndisponivel(MSG_INDISPONIVEL) from None
@@ -195,6 +198,7 @@ def _no_horario_de_atendimento(
 
 def horarios_livres(
     session: Session,
+    tenant_id: int,
     calendario: CalendarClient,
     dia: date,
     duracao_min: int | None = None,
@@ -206,7 +210,7 @@ def horarios_livres(
     parametros = parametros or daqui_de_settings()
     fuso = ZoneInfo(parametros.fuso)
     agora = (agora or datetime.now(UTC)).astimezone(fuso)
-    janela = horario.obter(session).dias.get(dia.weekday())
+    janela = horario.obter(session, tenant_id).dias.get(dia.weekday())
     if janela is None or _fora_da_janela_de_datas(dia, agora, parametros):
         return []
 
@@ -218,7 +222,7 @@ def horarios_livres(
         fim = inicio + duracao
         if (
             inicio > agora
-            and not conflito_local(session, inicio.astimezone(UTC), fim.astimezone(UTC))
+            and not conflito_local(session, tenant_id, inicio.astimezone(UTC), fim.astimezone(UTC))
             and calendario.livre(inicio, fim)
         ):
             livres.append(inicio)
@@ -232,6 +236,7 @@ def _fora_da_janela_de_datas(dia: date, agora: datetime, parametros: ParametrosA
 
 def motivo_sem_horarios(
     session: Session,
+    tenant_id: int,
     calendario: CalendarClient,
     dia: date,
     agora: datetime | None = None,
@@ -248,13 +253,13 @@ def motivo_sem_horarios(
     agora = (agora or datetime.now(UTC)).astimezone(fuso)
     if dia < agora.date():
         return "dia passado"
-    janela = horario.obter(session).dias.get(dia.weekday())
+    janela = horario.obter(session, tenant_id).dias.get(dia.weekday())
     if janela is None:
         return "dia fechado"
     if _fora_da_janela_de_datas(dia, agora, parametros):
         return "fora do prazo"
     if livres is None:
-        livres = horarios_livres(session, calendario, dia, duracao_min, agora, parametros)
+        livres = horarios_livres(session, tenant_id, calendario, dia, duracao_min, agora, parametros)
     if livres:
         return None
     if dia == agora.date():
@@ -270,11 +275,13 @@ def motivo_sem_horarios(
 
 
 def listar(
-    session: Session, telefone: str | None = None, a_partir: datetime | None = None
+    session: Session, tenant_id: int, telefone: str | None = None,
+    a_partir: datetime | None = None,
 ) -> list[tuple[Agendamento, Cliente]]:
     stmt = (
         select(Agendamento, Cliente)
         .join(Cliente, Cliente.id == Agendamento.cliente_id)
+        .where(Agendamento.tenant_id == tenant_id)
         .order_by(Agendamento.inicio)
     )
     if telefone:

@@ -26,8 +26,12 @@ class ServicosInvalidos(ValueError):
     """Lista rejeitada; a mensagem é em português e segura para exibir."""
 
 
-def listar(session: Session, so_ativos: bool = True) -> list[Servico]:
-    stmt = select(Servico).order_by(Servico.ordem, Servico.id)
+def listar(session: Session, tenant_id: int, so_ativos: bool = True) -> list[Servico]:
+    stmt = (
+        select(Servico)
+        .where(Servico.tenant_id == tenant_id)
+        .order_by(Servico.ordem, Servico.id)
+    )
     if so_ativos:
         stmt = stmt.where(Servico.ativo.is_(True))
     return list(session.scalars(stmt))
@@ -69,7 +73,7 @@ def _duracao(valor: object) -> int:
     return int(texto)
 
 
-def salvar_lista(session: Session, itens: list[dict]) -> list[Servico]:
+def salvar_lista(session: Session, tenant_id: int, itens: list[dict]) -> list[Servico]:
     """Substitui o catálogo (a rota confirma), na ordem recebida. Cada item tem `nome`, `preco`
     (vazio = sob consulta), `duracao_min`, `descricao` e `ativo`. Levanta `ServicosInvalidos`
     sem gravar nada."""
@@ -107,11 +111,11 @@ def salvar_lista(session: Session, itens: list[dict]) -> list[Servico]:
             )
         novos.append(
             Servico(
-                nome=nome, preco=preco, duracao_min=duracao, descricao=descricao,
-                ativo=bool(item.get("ativo", True)), ordem=n - 1,
+                tenant_id=tenant_id, nome=nome, preco=preco, duracao_min=duracao,
+                descricao=descricao, ativo=bool(item.get("ativo", True)), ordem=n - 1,
             )
         )
-    session.execute(delete(Servico))
+    session.execute(delete(Servico).where(Servico.tenant_id == tenant_id))
     session.add_all(novos)
     return novos
 
@@ -149,7 +153,7 @@ def _palavras_inteiras(alvo: str, nome: str) -> bool:
     )
 
 
-def buscar(session: Session, nome: str) -> Servico | None:
+def buscar(session: Session, tenant_id: int, nome: str) -> Servico | None:
     """Serviço ativo pelo nome: igualdade (sem acento/caixa); depois contenção por palavras
     inteiras em qualquer sentido, só se exatamente UM serviço casar (com "Depilação axila" e
     "Depilação perna", "depilação" é ambíguo = None); por fim parecido (corte 0,8), também
@@ -157,7 +161,7 @@ def buscar(session: Session, nome: str) -> Servico | None:
     alvo = normalizar(" ".join((nome or "").split()))
     if not alvo:
         return None
-    por_nome = {normalizar(s.nome): s for s in listar(session)}
+    por_nome = {normalizar(s.nome): s for s in listar(session, tenant_id)}
     if alvo in por_nome:
         return por_nome[alvo]
     if len(alvo) >= TAMANHO_MIN_PARTE:
@@ -168,12 +172,12 @@ def buscar(session: Session, nome: str) -> Servico | None:
     return por_nome[parecidos[0]] if len(parecidos) == 1 else None
 
 
-def sugestoes(session: Session, nome: str) -> list[str]:
+def sugestoes(session: Session, tenant_id: int, nome: str) -> list[str]:
     """Até 5 nomes de serviços ativos parecidos com `nome` (para o bot oferecer ao cliente)."""
     alvo = normalizar(" ".join((nome or "").split()))
     if not alvo:
         return []
-    por_nome = {normalizar(s.nome): s.nome for s in listar(session)}
+    por_nome = {normalizar(s.nome): s.nome for s in listar(session, tenant_id)}
     achados = [
         n for n in por_nome if len(alvo) >= TAMANHO_MIN_PARTE and _palavras_inteiras(alvo, n)
     ]
