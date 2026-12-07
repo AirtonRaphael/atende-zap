@@ -115,3 +115,31 @@ def client_autenticado(client, usuario_assinante):
     )
     assert r.status_code in (200, 303), r.text
     return client
+
+
+ADMIN_SENHA = "senha-super-forte-admin-123"
+
+
+@pytest.fixture()
+def usuario_admin(session):
+    """Dono da plataforma, sem tenant, já com senha conhecida (ADMIN_SENHA)."""
+    from app.models.usuario import RoleUsuario
+    from app.services import usuarios
+
+    usuario = usuarios.criar(
+        session, "admin@teste.com", ADMIN_SENHA, RoleUsuario.admin, tenant_id=None
+    )
+    session.commit()
+    return usuario
+
+
+@pytest.fixture()
+def client_admin_autenticado(client, usuario_admin):
+    """Cliente de teste já logado como admin da plataforma (cookies de sessão)."""
+    r = client.post(
+        "/login",
+        content=f"email={usuario_admin.email}&senha={ADMIN_SENHA}",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert r.status_code in (200, 303), r.text
+    return client

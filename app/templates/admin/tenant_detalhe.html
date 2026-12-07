@@ -1,0 +1,36 @@
+{% extends "admin/layout.html" %}
+{% block titulo %}{{ tenant.nome }}{% endblock %}
+{% block conteudo %}
+<p><a href="/admin/tenants">&larr; Tenants</a></p>
+<h1>{{ tenant.nome }}</h1>
+<p>Slug: <code>{{ tenant.slug }}</code> · Criado em {{ tenant.criado_em.strftime("%d/%m/%Y") }}</p>
+
+{% if confirmacao %}<p class="aviso">{{ confirmacao }}</p>{% endif %}
+
+<section class="cartao">
+  <h2>Status</h2>
+  <p>Status atual: <strong>{{ tenant.status.value }}</strong></p>
+  <form method="post" action="/admin/tenants/{{ tenant.id }}/status">
+    <label>Mudar status para
+      <select name="status">
+        {% for valor in status_opcoes %}
+        <option value="{{ valor }}"{% if valor == tenant.status.value %} selected{% endif %}>{{ valor }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Salvar status</button>
+  </form>
+</section>
+
+<section class="cartao">
+  <h2>Usuários</h2>
+  <table>
+    <thead><tr><th>E-mail</th><th>Ativo</th></tr></thead>
+    <tbody>
+      {% for u in usuarios %}
+      <tr><td>{{ u.email }}</td><td>{{ "sim" if u.ativo else "não" }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

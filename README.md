@@ -58,6 +58,30 @@ migrações `0007` (base de conhecimento), `0008` (hora da transferência para a
   **Organizar**, confira o rascunho e **Publique**.
 - O seed de demonstração (pizzaria) foi removido; `make seed` só garante a linha de configuração.
 
+## Painel do administrador (multi-tenant)
+
+A plataforma tem dois perfis de usuário: `assinante` (dono de um negócio, acessa `/painel`) e
+`admin` (dono da plataforma, acessa `/admin`). Os dois fazem login na mesma tela (`/login`); o
+backend redireciona pelo `role` do usuário autenticado.
+
+Para criar o primeiro admin (não existe tela de cadastro, é bootstrap único):
+
+```
+make criar-admin
+```
+
+ou diretamente: `docker compose exec api python -m app.scripts.criar_admin --email dono@exemplo.com --senha "..."`.
+Sem os argumentos, o comando pergunta interativamente. Rejeita e-mail já cadastrado.
+
+Em `/admin` o administrador:
+
+- vê o dashboard com a contagem de tenants por status (`trial`/`ativo`/`suspenso`);
+- lista todos os tenants (`/admin/tenants`) e provisiona um novo (nome, slug, e-mail e senha
+  do primeiro assinante) numa única operação — o tenant nasce em `trial`;
+- abre o detalhe de um tenant (`/admin/tenants/{id}`) e muda o status (é o botão de
+  licença/assinatura: promova para `ativo` depois de confirmar o pagamento, ou suspenda para
+  cortar o acesso — um tenant `suspenso` não consegue mais entrar em `/painel`).
+
 ## Dados do negócio e base de conhecimento
 
 São duas telas com papéis diferentes:

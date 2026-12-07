@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block corpo %}
+<div class="painel">
+  <aside class="barra" aria-label="Menu do administrador">
+    <a class="marca" href="/admin">Admin <span>· plataforma</span></a>
+    <nav class="links" aria-label="Admin">
+      <a href="/admin"{% if secao == "dashboard" %} aria-current="page"{% endif %}>Dashboard</a>
+      <a href="/admin/tenants"{% if secao == "tenants" %} aria-current="page"{% endif %}>Tenants</a>
+    </nav>
+  </aside>
+  <main>
+    {% block conteudo %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
