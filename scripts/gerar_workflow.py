@@ -1,10 +1,12 @@
-"""Gera n8n/workflows/atendente-whatsapp.json, só com nós visuais (sem nó Code).
+"""Gera o workflow n8n de um tenant, só com nós visuais (sem nó Code).
 
-O workflow é escrito aqui, e não exportado do n8n, para ter ids estáveis, diff
-legível no git e teste (n8n/test/ avalia as expressões de cada nó). Depois de
-mudar este arquivo:
+Cada tenant tem seu próprio workflow (mesmo app da Meta, mesmo slug), importado
+separadamente no n8n. O workflow é escrito aqui, e não exportado do n8n, para
+ter ids estáveis, diff legível no git e teste (n8n/test/ avalia as expressões
+de cada nó). Depois de mudar este arquivo:
 
-    python scripts/gerar_workflow.py
+    python scripts/gerar_workflow.py                  # tenant "default" (compat)
+    python scripts/gerar_workflow.py --slug=padaria    # workflow do tenant "padaria"
 """
 import json
 import sys
@@ -12,16 +14,39 @@ import uuid
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-DESTINO = RAIZ / "n8n/workflows/atendente-whatsapp.json"
 NS = uuid.UUID("5f2b8c1e-8d0a-4c55-9a43-0c9d7e1b2a10")  # ids estáveis entre gerações
 
 WEBHOOK_POST = "Webhook mensagens (POST)"
-CREDENCIAL = "API Atendente"  # única credencial do n8n
+CREDENCIAL = "API Atendente"  # única credencial do n8n, compartilhada entre todos os workflows
 # Atalho para a mensagem da Meta dentro do corpo do webhook
 VALOR = "body.entry[0].changes[0].value"
 
 
-WORKFLOW_ID = "oVWptNuHaEkQsurj"
+WORKFLOW_ID_DEFAULT = "oVWptNuHaEkQsurj"  # id fixo, mantido por compatibilidade com o teste JS/CI
+
+
+def _slug_de(argv: list[str]) -> str:
+    for a in argv:
+        if a == "--slug" and argv.index(a) + 1 < len(argv):
+            return argv[argv.index(a) + 1]
+        if a.startswith("--slug="):
+            return a.split("=", 1)[1]
+    return "default"
+
+
+def workflow_id_para(slug: str) -> str:
+    # Mantém o id fixo pro tenant "default" (não quebra teste JS nem CI sem --slug).
+    # Outros slugs geram um id uuid5 determinístico: reimportar o mesmo slug
+    # atualiza o mesmo workflow; slugs diferentes geram workflows diferentes.
+    if slug == "default":
+        return WORKFLOW_ID_DEFAULT
+    return str(uuid.uuid5(NS, f"workflow-{slug}"))
+
+
+def destino_para(slug: str) -> Path:
+    if slug == "default":
+        return RAIZ / "n8n/workflows/atendente-whatsapp.json"
+    return RAIZ / f"n8n/workflows/atendente-whatsapp-{slug}.json"
 
 
 def _id(nome: str) -> str:
@@ -125,7 +150,8 @@ NOME_DO_CONTATO = (
 )
 
 
-def gerar() -> dict:
+def gerar(slug: str = "default") -> dict:
+    caminho_webhook = "whatsapp" if slug == "default" else f"whatsapp/{slug}"
     nos = [
         nota("Nota: verificação", (-60, -240), 1000, 420, """
 ## 1. Verificação do webhook (GET)
@@ -135,9 +161,9 @@ Ao cadastrar o webhook, a Meta chama esta URL com `hub.mode`, `hub.verify_token`
 Se `valido`, devolvemos o challenge (200). Senão, 403.
 """, cor=4),
         no(VERIFICAR_GET, "n8n-nodes-base.webhook", 2, (0, 0), {
-            "httpMethod": "GET", "path": "whatsapp", "responseMode": "responseNode", "options": {},
+            "httpMethod": "GET", "path": caminho_webhook, "responseMode": "responseNode", "options": {},
         }, webhookId=_id("webhook-get")),
-        http("API verificar token", (240, 0), API + "/whatsapp/webhook/verificar", {
+        http("API verificar token", (240, 0), API + f"/whatsapp/webhook/{slug}/verificar", {
             "specifyBody": "keypair",
             "bodyParameters": {"parameters": [
                 {"name": "modo", "value": "={{ $json.query['hub.mode'] }}"},
@@ -163,10 +189,10 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
    se `transferir`, avisa o atendente do mesmo jeito. Nenhum token da Meta passa pelo n8n.
 """, cor=5),
         no(WEBHOOK_POST, "n8n-nodes-base.webhook", 2, (0, 500), {
-            "httpMethod": "POST", "path": "whatsapp", "responseMode": "onReceived",
+            "httpMethod": "POST", "path": caminho_webhook, "responseMode": "onReceived",
             "options": {"rawBody": True},
         }, webhookId=_id("webhook-post")),
-        http(VALIDAR, (220, 500), API + "/whatsapp/webhook/validar", {
+        http(VALIDAR, (220, 500), API + f"/whatsapp/webhook/{slug}/validar", {
             "contentType": "binaryData",
             "inputDataFieldName": "data",
         }, cabecalhos={"X-Hub-Signature-256": "={{ $json.headers['x-hub-signature-256'] }}"}),
@@ -205,7 +231,7 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
             },
             "options": {},
         }),
-        http("API /mensagens", (1540, 500), API + "/mensagens", {
+        http("API /mensagens", (1540, 500), API + f"/mensagens/{slug}", {
             "specifyBody": "keypair",
             "bodyParameters": {"parameters": [
                 {"name": "telefone", "value": "={{ $json.telefone }}"},
@@ -218,7 +244,7 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
             condicao("resp-responder", "={{ $json.acao }}", "equals", "responder"),
             condicao("resp-transferir", "={{ $json.acao }}", "equals", "transferir"),
         ], combinador="or"),
-        http("API enviar resposta", (1980, 420), API + "/whatsapp/enviar", {
+        http("API enviar resposta", (1980, 420), API + f"/whatsapp/{slug}/enviar", {
             "specifyBody": "json", "jsonBody": CORPO_RESPOSTA,
         }),
         se("Avisar atendente?", (1760, 640), [
@@ -226,7 +252,7 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
             condicao("av-config", "={{ $('" + VALIDAR + "').first().json.atendente_telefone }}",
                      "notEmpty"),
         ]),
-        http("API avisar atendente", (1980, 640), API + "/whatsapp/enviar", {
+        http("API avisar atendente", (1980, 640), API + f"/whatsapp/{slug}/enviar", {
             "specifyBody": "json", "jsonBody": CORPO_AVISO,
         }),
     ]
@@ -251,9 +277,10 @@ Se `valido`, devolvemos o challenge (200). Senão, 403.
         "Avisar atendente?": liga(["API avisar atendente"], []),
     }
     return {
-        # ID fixo: `make n8n-import` atualiza o mesmo workflow em vez de criar uma cópia.
-        "id": WORKFLOW_ID,
-        "name": "Atendente WhatsApp",
+        # ID fixo por slug: `make n8n-import SLUG=<slug>` atualiza o mesmo workflow
+        # daquele tenant em vez de criar uma cópia.
+        "id": workflow_id_para(slug),
+        "name": "Atendente WhatsApp" if slug == "default" else f"Atendente WhatsApp ({slug})",
         "nodes": nos,
         "connections": conexoes,
         "settings": {"executionOrder": "v1"},
@@ -267,11 +294,15 @@ def serializar(wf: dict) -> str:
 
 
 if __name__ == "__main__":
-    conteudo = serializar(gerar())
+    slug = _slug_de(sys.argv)
+    destino = destino_para(slug)
+    conteudo = serializar(gerar(slug))
     if "--check" in sys.argv:
-        if DESTINO.read_text() != conteudo:
-            sys.exit("workflow desatualizado: rode python scripts/gerar_workflow.py")
+        if not destino.exists() or destino.read_text() != conteudo:
+            sys.exit(f"workflow desatualizado: rode python scripts/gerar_workflow.py --slug={slug}"
+                      if slug != "default" else
+                      "workflow desatualizado: rode python scripts/gerar_workflow.py")
         print("workflow em dia")
     else:
-        DESTINO.write_text(conteudo)
-        print(f"gerado {DESTINO.relative_to(RAIZ)}")
+        destino.write_text(conteudo)
+        print(f"gerado {destino.relative_to(RAIZ)}")
