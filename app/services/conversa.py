@@ -94,6 +94,14 @@ def processar(
         )
 
     r = agente.responder(session, llm, calendario, conversa, entrada.telefone, cliente.nome)
+    # o agente leva segundos: se o atendente assumiu pelo portal nesse meio-tempo
+    # (outra transação, já confirmada), a resposta do bot é descartada
+    session.refresh(conversa, ["status"])
+    if conversa.status == StatusConversa.humano:
+        session.rollback()
+        return MensagemSaida(
+            acao=Acao.aguardar_humano, telefone=entrada.telefone, conversa_id=conversa.id
+        )
     if r.transferir:
         handoff.transferir(conversa)
         return _responder_bot(

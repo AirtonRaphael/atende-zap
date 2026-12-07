@@ -1,5 +1,6 @@
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
 from app.integrations.calendario import FakeCalendar
 from app.llm import (
@@ -133,6 +134,27 @@ def test_conversa_com_humano_nao_responde(client, session, com_conhecimento, fak
     }
     assert len(fake_llm.chamadas) == 1
     assert _contar(session, Mensagem) == 3  # mensagem do cliente fica salva para o humano
+
+
+def test_atendente_assume_durante_a_chamada_do_agente_descarta_resposta_do_bot(
+    session, com_conhecimento, monkeypatch
+):
+    original = conversa.agente.responder
+
+    def responder_e_atendente_assume(sess, llm, cal, conv, *args, **kw):
+        r = original(sess, llm, cal, conv, *args, **kw)
+        with Session(session.get_bind()) as outra:  # outra requisição (portal) assume
+            outra.get(Conversa, conv.id).status = StatusConversa.humano
+            outra.commit()
+        return r
+
+    monkeypatch.setattr(conversa.agente, "responder", responder_e_atendente_assume)
+    saida = conversa.processar(
+        session, FakeLLM(padrao="Abrimos às 18h."), FakeCalendar(), MensagemEntrada(**_payload())
+    )
+    assert saida.acao == "aguardar_humano"
+    assert saida.texto is None
+    assert session.scalars(select(Mensagem).where(Mensagem.origem == Origem.bot)).all() == []
 
 
 def test_conversa_fechada_abre_nova(client, session, com_conhecimento):
