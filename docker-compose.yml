@@ -44,7 +44,7 @@ services:
   # A URL pública (https://xxxx.trycloudflare.com) aparece no log deste serviço.
   tunel:
     image: cloudflare/cloudflared:latest
-    command: tunnel --no-autoupdate --url http://n8n:5678
+    command: tunnel --no-autoupdate --protocol http2 --url http://n8n:5678
     profiles: ["tunel"]
     depends_on: [n8n]
 
