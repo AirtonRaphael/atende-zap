@@ -57,7 +57,16 @@ def get_tenant_atual(
     return tenant
 
 
-def exigir_tenant_ativo(tenant: Annotated[Tenant, Depends(get_tenant_atual)]) -> Tenant:
+class TermosNaoAceitos(Exception):
+    """Assinante logado mas ainda não aceitou os Termos de Uso: painel.py redireciona para /termos."""
+
+
+def exigir_tenant_ativo(
+    tenant: Annotated[Tenant, Depends(get_tenant_atual)],
+    usuario: Annotated[Usuario, Depends(get_usuario_atual)],
+) -> Tenant:
+    if usuario.aceite_termos_em is None:
+        raise TermosNaoAceitos()
     if tenant.status == StatusTenant.suspenso:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Conta suspensa")
     return tenant

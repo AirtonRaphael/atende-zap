@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block titulo %}Termos de Uso{% endblock %}
+{% block corpo %}
+<main style="max-width:720px;margin:4vh auto;">
+  <div class="cartao">
+    <h1 style="margin:0;font-size:1.25rem;">Termos de Uso — Atendente WhatsApp</h1>
+    <p class="nota" style="margin:0;">Versão {{ versao_termos }}</p>
+
+    <div style="max-height:50vh;overflow-y:auto;padding-right:.5rem;display:grid;gap:.9rem;font-size:.9rem;line-height:1.55;">
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">1. O que é a plataforma</h2>
+        <p style="margin:0;">O Atendente WhatsApp ("plataforma", "nós") é um serviço de atendimento
+        automatizado por inteligência artificial para o WhatsApp de negócios ("você", "assinante").
+        Ao contratar o serviço e marcar a caixa abaixo, você concorda com estes Termos.</p>
+      </section>
+
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">2. Papéis: quem é operador, quem é controlador</h2>
+        <p style="margin:0;">Para os dados dos clientes finais do seu negócio (nome, telefone,
+        histórico de conversa), a plataforma atua como <strong>operadora</strong>: processamos
+        esses dados seguindo suas instruções e configurações. Você, assinante, é o
+        <strong>controlador</strong> desses dados — é você quem decide como seu negócio usa o
+        WhatsApp e quem responde pelos dados dos seus clientes perante eles e perante a LGPD
+        (Lei nº 13.709/2018).</p>
+      </section>
+
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">3. Sua responsabilidade: avisar seus clientes</h2>
+        <p style="margin:0;">Como controlador, é sua responsabilidade informar aos clientes do seu
+        negócio que o atendimento no WhatsApp pode ser feito por inteligência artificial — por
+        exemplo, num aviso automático na primeira mensagem da conversa. A plataforma não conversa
+        com o cliente final em nome próprio; conversa em nome do seu negócio, com os dados e
+        instruções que você configurou.</p>
+      </section>
+
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">4. Dados que tratamos e como</h2>
+        <p style="margin:0;">Para operar o atendimento, tratamos: (a) dados do seu negócio e da sua
+        conta (nome, e-mail, credenciais); (b) dados de configuração (token do WhatsApp, chave do
+        provedor de IA) — cifrados em repouso; e (c) dados das conversas dos seus clientes finais
+        (telefone, nome, mensagens) enquanto durar o atendimento e pelo prazo necessário ao
+        histórico do seu negócio. Esses dados podem ser compartilhados com o provedor de WhatsApp
+        (Meta) e com o provedor de IA que você escolher configurar, só na medida necessária para
+        o atendimento funcionar.</p>
+      </section>
+
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">5. Exclusão e retenção</h2>
+        <p style="margin:0;">Você pode pedir a exclusão definitiva da sua conta e de todos os
+        dados do seu negócio (tenant) a qualquer momento; a exclusão é em cascata e irreversível.
+        Dados de conversas de clientes finais seguem o mesmo ciclo de vida da conta do negócio a
+        que pertencem.</p>
+      </section>
+
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">6. Disponibilidade e limitações</h2>
+        <p style="margin:0;">O serviço é fornecido "como está". Podemos suspender contas em caso de
+        inadimplência, uso indevido ou violação destes Termos. Não garantimos que as respostas
+        geradas por IA estarão livres de erros — revise criticamente o uso em casos sensíveis.</p>
+      </section>
+
+      <section>
+        <h2 style="font-size:1rem;margin:0 0 .3rem;">7. Alterações</h2>
+        <p style="margin:0;">Podemos atualizar estes Termos; mudanças relevantes exigem novo
+        aceite antes de você continuar usando o painel.</p>
+      </section>
+    </div>
+
+    {% if erro %}<p class="aviso erro" role="alert">{{ erro }}</p>{% endif %}
+
+    {% if pode_aceitar %}
+    <form method="post" action="/termos" autocomplete="off">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label style="display:flex;flex-direction:row;align-items:flex-start;gap:.5rem;font-weight:normal;">
+        <input type="checkbox" name="aceite" style="width:auto;margin-top:.2rem;" required>
+        <span>Li e concordo com os Termos de Uso acima, inclusive com minha responsabilidade de
+        avisar meus clientes sobre o atendimento por IA.</span>
+      </label>
+      <button type="submit" style="margin-top:.75rem;">Aceitar e continuar</button>
+    </form>
+    {% elif ja_aceitou %}
+    <p class="aviso ok" role="status">Você já aceitou os Termos de Uso.</p>
+    <a class="voltar" href="/painel">Voltar ao painel</a>
+    {% else %}
+    <p class="nota" style="margin:0;">
+      <a class="voltar" href="/login">Entre na sua conta</a> para aceitar os Termos de Uso.
+    </p>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

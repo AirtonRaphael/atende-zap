@@ -90,7 +90,11 @@ def client(engine, fake_llm, fake_cal):
 
 @pytest.fixture()
 def usuario_assinante(session, tenant):
-    """Dono do `tenant` de teste, já com senha conhecida (ASSINANTE_SENHA)."""
+    """Dono do `tenant` de teste, já com senha conhecida (ASSINANTE_SENHA) e Termos já aceitos
+    (testes de painel não são sobre o fluxo de aceite — esse tem fixture própria, veja
+    `usuario_assinante_sem_aceite` em test_termos.py)."""
+    from datetime import datetime, timezone
+
     from app.models.usuario import RoleUsuario
     from app.services import usuarios
 
@@ -98,6 +102,7 @@ def usuario_assinante(session, tenant):
         session, "assinante@teste.com", ASSINANTE_SENHA, RoleUsuario.assinante,
         tenant_id=tenant.id,
     )
+    usuario.aceite_termos_em = datetime.now(timezone.utc)
     session.commit()
     return usuario
 

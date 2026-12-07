@@ -34,3 +34,4 @@ class Usuario(Base):
     atualizado_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+    aceite_termos_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
