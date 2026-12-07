@@ -121,7 +121,7 @@ def test_servico_parcial_ecoa_o_nome_e_a_duracao_do_catalogo(session, fake_cal):
     assert (r["servico"], r["duracao_min"]) == ("Combo longo", 120)
     r = _run(_ctx(session, fake_cal), "agendar",
              {"data_hora": "2026-12-10T18:00", "servico": "combo"})
-    assert (r["servico"], r["duracao_min"]) == ("Combo longo", 120)
+    assert r["pedido_difere"] is True and r["servico"] == "Combo longo"
 
 
 def test_pedido_maior_que_o_nome_do_catalogo_ecoa_o_servico_resolvido(session, fake_cal):
@@ -131,7 +131,7 @@ def test_pedido_maior_que_o_nome_do_catalogo_ecoa_o_servico_resolvido(session, f
     assert (r["servico"], r["duracao_min"]) == ("Depilação", 30)  # o bot vê o nome real
     r = _run(_ctx(session, fake_cal), "agendar",
              {"data_hora": "2026-12-10T18:00", "servico": "Depilação completa"})
-    assert (r["servico"], r["duracao_min"]) == ("Depilação", 30)
+    assert (r["pedido_difere"], r["servico"], r["duracao_min"]) == (True, "Depilação", 30)
 
 
 def test_servico_inexistente_continua_erro_com_lista(session, fake_cal):
@@ -366,3 +366,37 @@ def test_ja_agendado_devolve_a_reserva_existente(session, fake_cal):
 def test_agendamento_guarda_o_servico(session, fake_cal):
     _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
     assert session.scalars(select(Agendamento)).one().servico == "Limpeza de pele"
+
+
+# --- A1: agendar só com o nome exato do catálogo ---------------------------------
+
+
+def test_agendar_com_nome_diferente_nao_reserva_e_pede_confirmacao(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    r = _run(ctx, "agendar", {"data_hora": "2026-12-10T18:00", "servico": "combo"})
+    assert r["pedido_difere"] is True
+    assert (r["servico"], r["duracao_min"], r["preco"]) == ("Combo longo", 120, "sob consulta")
+    assert "Confirme com o cliente" in r["instrucao"] and "Combo longo" in r["instrucao"]
+    assert "ok" not in r
+    assert fake_cal.eventos == [] and ctx.agendado is None
+    session.expire_all()
+    assert session.scalars(select(Agendamento)).all() == []
+
+
+def test_agendar_com_nome_exato_do_catalogo_reserva_ignorando_caixa_e_acento(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    r = _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00", "servico": "  LIMPEZA  de   PELE "})
+    assert r["ok"] is True and r["servico"] == "Limpeza de pele"
+    assert ctx.agendado is not None and len(fake_cal.eventos) == 1
+
+
+def test_pedido_difere_traz_o_preco_do_catalogo(session, fake_cal):
+    args = {"data_hora": "2026-12-10T19:00", "servico": "limpeza"}
+    r = _run(_ctx(session, fake_cal), "agendar", args)
+    assert (r["pedido_difere"], r["servico"], r["preco"]) == (True, "Limpeza de pele", "R$ 120,00")
+
+
+def test_consultar_horarios_continua_tolerante(session, fake_cal):
+    args = {"data": "2026-12-10", "servico": "limpeza"}
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", args)
+    assert r["servico"] == "Limpeza de pele" and "pedido_difere" not in r

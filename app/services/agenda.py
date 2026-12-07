@@ -97,9 +97,14 @@ def agendar(
 
     Idempotente (única checagem do sistema, usada pela API REST e pelo bot): o mesmo cliente
     pedindo o mesmo intervalo de novo recebe a reserva existente (`criado=False`). O índice
-    único parcial em `agendamentos(inicio)` barra a corrida entre chamadas simultâneas: quem
-    perde a corrida recebe a reserva do vencedor (se for o mesmo cliente e intervalo) ou
-    `HorarioIndisponivel`.
+    único parcial em `agendamentos(inicio)` barra a corrida entre chamadas simultâneas que pedem
+    o MESMO início: quem perde a corrida recebe a reserva do vencedor (se for o mesmo cliente e
+    intervalo) ou `HorarioIndisponivel`.
+
+    Limite: o índice só compara inícios iguais. Duas chamadas simultâneas com inícios diferentes
+    que se sobrepõem (10:00-11:00 e 10:30-11:30) podem passar juntas, porque a checagem de
+    conflito é feita antes do `flush`; barrar isso exigiria uma restrição de exclusão no banco
+    (só Postgres) ou serializar os agendamentos.
     """
     if inicio.tzinfo is None:
         raise HorarioInvalido("Informe o horário com fuso (ex.: 2026-12-10T19:00:00-03:00)")

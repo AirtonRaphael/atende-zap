@@ -24,6 +24,7 @@ from app.services.agenda import (
     horarios_livres,
     motivo_sem_horarios,
 )
+from app.services.conhecimento import normalizar
 
 log = logging.getLogger(__name__)
 
@@ -119,6 +120,11 @@ def _servico(ctx: Contexto, args: dict) -> servicos.Servico:
     return achado
 
 
+def _forma(nome: str) -> str:
+    """Nome sem acento, caixa nem espaços repetidos, para comparar com o catálogo."""
+    return normalizar(" ".join(nome.split()))
+
+
 def _consultar(ctx: Contexto, args: dict) -> dict:
     try:
         dia = date.fromisoformat(_texto(args, "data"))
@@ -149,6 +155,17 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
     except ValueError:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
     servico = _servico(ctx, args)
+    if _forma(_texto(args, "servico")) != _forma(servico.nome):
+        # o nome não é o do catálogo (busca por aproximação): nada é reservado até o cliente
+        # confirmar o serviço resolvido, que o modelo então passa com o nome exato
+        return {
+            "pedido_difere": True, "servico": servico.nome, "duracao_min": servico.duracao_min,
+            "preco": servicos.preco_texto(servico),
+            "instrucao": (
+                f"Nada foi reservado. Confirme com o cliente que o serviço é '{servico.nome}' "
+                "(com a duração e o preço) e chame agendar de novo com este nome exato."
+            ),
+        }
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome

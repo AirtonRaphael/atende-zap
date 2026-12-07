@@ -85,21 +85,50 @@ agenda não informa uma (por exemplo, chamadas diretas à API REST).
 > horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara) e a
 > `0012` cria o campo dos dados do negócio e a tabela de serviços. A `0013` cria um índice único
 > parcial (uma reserva confirmada por horário de início) e guarda o nome do serviço em cada
-> agendamento; ela falha se já houver duas reservas confirmadas no mesmo início (cancele uma). **Cadastre os serviços** em
+> agendamento; se já houver duas reservas confirmadas no mesmo início, ela para antes de alterar
+> o banco e lista os horários repetidos (cancele as repetidas e rode de novo). O índice só barra
+> pedidos simultâneos com o MESMO início; duas reservas simultâneas com inícios diferentes que
+> se sobrepõem (10:00-11:00 e 10:30-11:30) ainda podem passar. **Cadastre os serviços** em
 > Dados do negócio: enquanto a tabela estiver vazia, o bot não agenda e transfere os pedidos de
 > agendamento para uma pessoa. O horário agora fica em Dados do negócio (saiu de Informações); o
 > endereço e o contato que estavam no texto livre devem ser copiados para o formulário, que é o
 > que o bot trata como oficial.
 
-**Proteção contra dados inventados**: o prompt manda o bot copiar endereço, preço, horário etc.
-literalmente dos Dados do negócio e das informações (ou chamar uma pessoa se não achar), e dá
-prioridade ao formulário quando os dois discordam. Além disso, antes de enviar uma resposta, o
-código confere sem chamar a IA se os **números** dela (endereço, preço, horários) aparecem nas
-informações, nos resultados das ferramentas, na conversa ou são uma data próxima (de ontem a 60
-dias); se algum número não tiver origem, a resposta não é enviada e a conversa é transferida para
-uma pessoa (nada do texto vai para o log). Limites: nomes sem dígitos (uma rua inventada) não são
-pegos, e um número que por acaso exista em outro ponto das informações passa. Modelos mais fracos
-inventam mais: se isso acontecer, escolha um modelo mais forte em **Configurações > IA**.
+**Como o bot responde (recuperador + agente principal)**: a cada mensagem do cliente rodam duas
+chamadas de IA, em sequência:
+
+1. O **recuperador** (um agente analisador) recebe o conhecimento completo do negócio (Dados do
+   negócio, serviços, horário e a árvore **publicada**; nunca o rascunho), as últimas 4 mensagens
+   e a mensagem atual, e devolve em JSON a intenção (saudação, informação, agendamento, humano ou
+   fora do contexto), os campos do formulário pedidos e os trechos da base que respondem.
+2. O **código** valida essa saída: trecho que não aparece literalmente no conhecimento é
+   descartado, campo desconhecido é ignorado e campo "(não cadastrado)" torna a resposta
+   insuficiente. Quem decide é o código, não o modelo: pedido de pessoa, assunto fora do negócio,
+   pergunta sem resposta nos dados ou JSON inválido (conta como falha; duas seguidas transferem)
+   não chegam ao agente principal, e a conversa vai para uma pessoa.
+3. O **agente principal** só recebe os trechos verificados, os dados confirmados e os resultados
+   das ferramentas. Se a pergunta era de informação e a resposta não traz o valor exato do campo
+   pedido (endereço, telefone etc.), o código troca a resposta por uma frase-modelo com o valor
+   cadastrado.
+4. Antes de enviar, a **guarda de números** confere sem chamar a IA se cada número da resposta
+   (endereço, preço, horário) está nos dados do negócio, nos trechos verificados, nos resultados
+   das ferramentas ou nas mensagens do cliente (as respostas do próprio bot não valem), ou se é
+   uma data real entre ontem e 60 dias à frente. Valores equivalem entre formatos (R$ 120,00 e
+   120; 9:00 e 9h; 1.200 e 1200). Se algum número não tiver origem, a resposta não é enviada e a
+   conversa vai para uma pessoa (se um horário já tinha sido agendado, o cliente recebe a
+   confirmação dele). Nada do texto vai para o log, só ids e contagens.
+
+**Custo e limites**: o recuperador é **uma chamada extra de IA por mensagem** (o consumo dele
+entra na soma de tokens da resposta). Como o conhecimento vai inteiro e sempre no começo do
+prompt dele, o cache do provedor o reaproveita entre mensagens. A árvore publicada e o texto
+livre vão inteiros ao recuperador: bases muito grandes (dezenas de milhares de caracteres)
+encarecem cada mensagem. O prazo de 45 s, o limite de 20 respostas por hora e as palavras-chave
+de pedido de pessoa continuam valendo (o recuperador conta no prazo). Limites da guarda: só
+números e campos pedidos são conferidos; um nome de rua inventado sem dígitos ou um número que
+coincide com outro legítimo passam. O agendamento só reserva com o nome **exato** do serviço do
+catálogo: se o bot passar um nome aproximado, a ferramenta não reserva e devolve o serviço
+resolvido para o cliente confirmar. Modelos mais fracos inventam mais: se isso acontecer,
+escolha um modelo mais forte em **Configurações > IA**.
 
 **Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
 o bot**, as respostas dela viram aprendizados pendentes. Você aprova (podendo editar o texto) ou

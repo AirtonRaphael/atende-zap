@@ -216,5 +216,34 @@ def test_migracao_0013_indice_parcial_e_coluna_e_reverte(tmp_path, monkeypatch):
     eng.dispose()
 
 
+def test_migracao_0013_com_duplicatas_falha_listando_os_horarios(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'h.db'}"
+    monkeypatch.setattr(settings, "database_url", url)
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0012")
+    eng = create_engine(url)
+    ins = ("INSERT INTO agendamentos (cliente_id, provedor, inicio, fim, status) "
+           "VALUES (1, 'fake', :i, :f, :s)")
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO clientes (telefone) VALUES ('1')"))
+        for status in ("confirmado", "confirmado", "cancelado"):
+            c.execute(text(ins), {"i": "2026-12-10 22:00:00", "f": "2026-12-10 23:00:00",
+                                  "s": status})
+        c.execute(text(ins), {"i": "2026-12-11 22:00:00", "f": "2026-12-11 23:00:00",
+                              "s": "confirmado"})
+    with pytest.raises(RuntimeError) as e:
+        command.upgrade(cfg, "0013")
+    msg = str(e.value)
+    assert "2026-12-10 22:00:00" in msg and "2026-12-11" not in msg
+    assert "Cancele" in msg
+    assert "servico" not in {c["name"] for c in inspect(eng).get_columns("agendamentos")}
+
+    with eng.begin() as c:  # o dono cancela a duplicata e roda de novo
+        c.execute(text("UPDATE agendamentos SET status='cancelado' WHERE id=1"))
+    command.upgrade(cfg, "0013")
+    assert "servico" in {c["name"] for c in inspect(eng).get_columns("agendamentos")}
+    eng.dispose()
+
+
 def test_utc_helper_continua(session):
     assert agenda.como_utc(datetime(2026, 1, 1)).tzinfo is UTC

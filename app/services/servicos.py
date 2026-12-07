@@ -122,14 +122,17 @@ def _reais(valor: Decimal) -> str:
     return f"R$ {inteiro.replace(',', '.')},{centavos}"
 
 
+def preco_texto(s: Servico) -> str:
+    return "sob consulta" if s.preco is None else _reais(s.preco)
+
+
 def descrever(lista: list[Servico]) -> str:
     """Bloco do prompt: uma linha por serviço, na ordem do catálogo (determinístico)."""
     if not lista:
         return "Serviços: (nenhum cadastrado)"
     linhas = ["Serviços (nome — preço — duração):"]
     for s in lista:
-        preco = "sob consulta" if s.preco is None else _reais(s.preco)
-        linhas.append(f"- {' '.join(s.nome.split())} — {preco} — {s.duracao_min} min")
+        linhas.append(f"- {' '.join(s.nome.split())} — {preco_texto(s)} — {s.duracao_min} min")
     return "\n".join(linhas)
 
 
