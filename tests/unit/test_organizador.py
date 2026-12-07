@@ -113,3 +113,12 @@ def test_instrucoes_pedem_duracao_junto_do_servico():
 
     assert "duração" in INSTRUCOES and "preço" in INSTRUCOES
     assert "duração de cada serviço" in INSTRUCOES  # também entre as lacunas comuns
+
+
+def test_instrucoes_pedem_no_proprio_para_endereco_e_contato():
+    from app.services.organizador import INSTRUCOES
+
+    assert "endereço" in INSTRUCOES and "Contato" in INSTRUCOES
+    assert "literalmente" in INSTRUCOES
+    assert "duplicar" in INSTRUCOES  # o trecho pode aparecer nos dois lugares
+    assert "faltou: endereço" in INSTRUCOES or "endereço, contato" in INSTRUCOES

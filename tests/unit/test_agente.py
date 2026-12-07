@@ -109,7 +109,7 @@ def test_agente_le_publicado(session, conversa):
     conhecimento.substituir(session, RASCUNHO, [No("Só rascunho", "segredo")])
     _msg(session, conversa, "oi")
     vazio = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
-    assert vazio.endswith("(nenhuma outra informação cadastrada)")
+    assert "(nenhuma outra informação cadastrada)" in vazio
     conhecimento.substituir(session, PUBLICADO, [No("Preços", "Corte R$ 50")])
     estavel = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
     assert "Preços\n  Corte R$ 50" in estavel
@@ -430,7 +430,7 @@ def test_arvore_grande_vai_so_o_indice(session, conversa):
     assert "Índice (use consultar_informacoes para abrir um assunto):\n" in sistema
     assert "Serviços > Serviço 11" in sistema
     assert "detalhe" not in sistema
-    assert sistema.endswith(conhecimento.indice(conhecimento.ler(session, PUBLICADO)))
+    assert conhecimento.indice(conhecimento.ler(session, PUBLICADO)) in sistema
 
 
 def test_prompt_estavel_entre_mensagens(session, conversa):
@@ -520,3 +520,75 @@ def test_prompt_regra_4_nao_confirma_antes_de_agendar(session, conversa):
     assert "chame agendar uma única vez" in sistema
     assert "ja_agendado" in sistema
     assert "5. Se o cliente pedir uma pessoa" in sistema
+
+
+# --- guarda de fundamentação (números inventados) ---------------------------
+
+
+def _publicar_endereco(session):
+    conhecimento.substituir(session, PUBLICADO, [No(
+        "Sobre o negócio",
+        "Nily Estética, R. Dr. Paulo Pinto, 2234 - Vila Independencia, Piracicaba - SP, "
+        "13418-050. Limpeza de pele: R$ 120.",
+    )])
+
+
+def test_endereco_inventado_vira_transferencia(session, conversa, caplog):
+    _publicar_endereco(session)
+    _msg(session, conversa, "Qual endereço de vocês?")
+    llm = FakeLLM([_resp("Ficamos na Rua das Flores, 123 - Sala 42, Centro.")])
+    with caplog.at_level("INFO"):
+        r = _responder(session, llm, conversa)
+    assert (r.texto, r.falhou, r.transferir) == ("", False, True)
+    assert "Flores" not in caplog.text and "123" not in caplog.text
+
+
+def test_endereco_real_passa_na_guarda(session, conversa):
+    _publicar_endereco(session)
+    _msg(session, conversa, "Qual endereço de vocês?")
+    resp = "Ficamos na R. Dr. Paulo Pinto, 2234, CEP 13418-050."
+    r = _responder(session, FakeLLM([_resp(resp)]), conversa)
+    assert (r.texto, r.transferir) == (resp, False)
+
+
+def test_preco_errado_vira_transferencia_e_certo_passa(session, conversa):
+    _publicar_endereco(session)
+    _msg(session, conversa, "quanto custa?")
+    r = _responder(session, FakeLLM([_resp("A limpeza sai por R$ 150.")]), conversa)
+    assert r.transferir is True
+    r = _responder(session, FakeLLM([_resp("A limpeza sai por R$ 120.")]), conversa)
+    assert r.transferir is False and "120" in r.texto
+
+
+def test_data_de_amanha_e_horarios_da_ferramenta_passam(session, conversa):
+    _msg(session, conversa, "tem horário amanhã?")
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {**DUR, "data": "2026-12-10"})
+    llm = FakeLLM([_resp(chamadas=[chamada]), _resp("Amanhã, 10/12, tenho 18:00 e 19:00.")])
+    r = _responder(session, llm, conversa)
+    assert r.transferir is False and "18:00" in r.texto
+
+
+def test_resposta_sem_numeros_nao_e_tocada(session, conversa):
+    _msg(session, conversa, "oi")
+    r = _responder(session, FakeLLM([_resp("Olá! Como posso ajudar?")]), conversa)
+    assert (r.texto, r.transferir) == ("Olá! Como posso ajudar?", False)
+
+
+def test_guarda_nao_roda_quando_o_modelo_transferiu(session, conversa):
+    _msg(session, conversa, "preciso de uma pessoa")
+    chamada = ChamadaFerramenta("c", "transferir_para_humano", {"motivo": "pediu pessoa"})
+    llm = FakeLLM([_resp("Rua X, 999", chamadas=[chamada])])
+    r = _responder(session, llm, conversa)
+    assert (r.texto, r.transferir) == ("", True)
+    assert len(llm.chamadas) == 1
+
+
+def test_prompt_regra_1_manda_copiar_o_dado_e_tem_lembrete_final(session, conversa):
+    sistema = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert "procure o dado literalmente nas informações" in sistema
+    assert "copie o dado exatamente como está escrito" in sistema
+    assert "se não achar o trecho exato, use transferir_para_humano" in sistema
+    assert sistema.endswith(
+        "Lembrete: use somente os dados das informações acima e dos resultados das ferramentas."
+    )
+    assert "2. Se a pergunta for sobre o negócio" in sistema

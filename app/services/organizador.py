@@ -29,9 +29,12 @@ formas de pagamento, regras de cancelamento).
 - No máximo 3 níveis de profundidade (nó, filho, neto). O que não couber em subníveis \
 fica no conteúdo do nó.
 - Todo trecho do texto deve aparecer em algum nó.
+- Se o texto citar, dentro de outra frase, o endereço do negócio, telefone/WhatsApp, redes \
+sociais, site ou como chegar, crie TAMBÉM um nó próprio ("Endereço" e/ou "Contato") com esse \
+trecho copiado literalmente. Pode duplicar o trecho nos dois lugares.
 - Em "lacunas", liste em português os assuntos comuns que o texto não cobre, entre: preços, \
-duração de cada serviço, horário de funcionamento, endereço, formas de pagamento, \
-cancelamento e remarcação. \
+duração de cada serviço, horário de funcionamento, endereço, contato (telefone/WhatsApp), \
+formas de pagamento, cancelamento e remarcação. \
 Cada item é uma frase curta, como "faltou: horário de funcionamento". \
 Se nada faltar, use lista vazia."""
 

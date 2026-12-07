@@ -74,6 +74,17 @@ quando quem agenda não informa uma (por exemplo, chamadas diretas à API REST).
 > horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara).
 > Depois disso, edite o horário no painel; mudar o `.env` não altera mais nada.
 
+**Proteção contra dados inventados**: o prompt manda o bot copiar endereço, preço, horário etc.
+literalmente das informações (ou chamar uma pessoa se não achar). Além disso, antes de enviar uma
+resposta, o código confere sem chamar a IA se os **números** dela (endereço, preço, horários)
+aparecem nas informações, nos resultados das ferramentas, na conversa ou são uma data próxima
+(de ontem a 60 dias); se algum número não tiver origem, a resposta não é enviada e a conversa é
+transferida para uma pessoa (nada do texto vai para o log). Limites: nomes sem dígitos (uma rua
+inventada) não são pegos, e um número que por acaso exista em outro ponto das informações passa.
+Modelos mais fracos inventam mais: se isso acontecer, escolha um modelo mais forte em
+**Configurações > IA**. Para o endereço e o contato, o **Organizar** cria nós próprios
+("Endereço", "Contato") e avisa quando faltam.
+
 **Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
 o bot**, as respostas dela viram aprendizados pendentes. Você aprova (podendo editar o texto) ou
 descarta. O aprovado entra na árvore publicada e também no texto livre, em "Aprendizados
