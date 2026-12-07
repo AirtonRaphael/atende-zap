@@ -32,6 +32,24 @@
 {% endmacro %}
 
 {% block aba %}
+<form method="post" action="/painel/configuracoes/informacoes/horario" class="cartao horario" autocomplete="off">
+  <h2>Horário de funcionamento</h2>
+  <p class="nota">Dias e horários em que o negócio atende. O bot informa este horário aos clientes e a agenda só oferece horários dentro dele. Vale assim que você salvar, sem precisar publicar.<br>
+    <b>Onde:</b> aqui mesmo. Desmarque "Aberto" nos dias em que não atende.</p>
+  {% for l in horario_linhas %}
+  <div class="dia-horario">
+    <label class="aberto"><b>{{ l.nome }}</b> <input type="checkbox" name="aberto_{{ l.i }}" value="1"{% if l.aberto %} checked{% endif %}> Aberto</label>
+    <label>Abre <input type="time" name="abre_{{ l.i }}" value="{{ l.abre }}"></label>
+    <label>Fecha <input type="time" name="fecha_{{ l.i }}" value="{{ l.fecha }}"></label>
+  </div>
+  {% endfor %}
+  <label>Duração do atendimento (min)
+    <input type="number" name="duracao" value="{{ horario_duracao }}" min="15" max="480" step="1" inputmode="numeric">
+    <small>Tempo de cada atendimento, de 15 a 480 minutos. A agenda oferece horários nesse intervalo. Ex.: 60.</small>
+  </label>
+  <button type="submit">Salvar horário</button>
+</form>
+
 <section class="cartao">
   <h2>Informações do negócio</h2>
   <form method="post" action="/painel/configuracoes/informacoes" class="texto-livre">

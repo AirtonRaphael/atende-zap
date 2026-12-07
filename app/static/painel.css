@@ -198,3 +198,12 @@ main.tela-conversa {
   display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px;
   background: var(--verde); color: #fff; font-size: 12px; line-height: 18px; text-align: center;
 }
+
+/* Configurações > Informações: horário de funcionamento */
+.dia-horario { display: grid; grid-template-columns: 9em 1fr 1fr; gap: 8px 12px; align-items: end; }
+.dia-horario label.aberto { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; }
+.dia-horario input[type="checkbox"] { width: auto; }
+@media (max-width: 600px) {
+  .dia-horario { grid-template-columns: 1fr 1fr; }
+  .dia-horario label.aberto { grid-column: 1 / -1; padding-bottom: 0; }
+}

@@ -23,7 +23,7 @@ from app.core.cripto import ChaveAusente
 from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM, IaNaoConfiguradaError, LLMError, Provedor
 from app.models import Mensagem
-from app.services import aprendizado, configuracao, conhecimento, organizador
+from app.services import aprendizado, configuracao, conhecimento, horario, organizador
 from app.services.conhecimento import PUBLICADO, RASCUNHO, TEXTO_MAX, SemRascunho
 from app.services.organizador import OrganizacaoInvalida
 
@@ -47,6 +47,7 @@ _AVISOS = {
     "publicado": "Árvore publicada: o atendente virtual já usa estas informações.",
     "aprovado": "Aprendizado aprovado: o atendente virtual já pode usá-lo.",
     "descartado": "Aprendizado descartado.",
+    "horario_salvo": "Horário de funcionamento salvo. O bot e a agenda já usam o novo horário.",
     "no_salvo": "Tópico salvo no rascunho. Publique para o atendente virtual usar.",
 }
 # campos de cada aba (o POST grava só os da própria aba)
@@ -147,6 +148,32 @@ def _erro_ia(e: LLMError) -> str:
     return "Erro do provedor (sem resposta válida)."
 
 
+def _linhas_horario(session: Session, form: dict[str, str]) -> tuple[list[dict], str]:
+    """Uma linha por dia para o formulário: o que o dono digitou (se houve erro) ou o salvo."""
+    atual = horario.obter(session)
+    if "duracao" in form:  # reexibe a tentativa rejeitada
+        linhas = [
+            {
+                "nome": horario.NOMES_DIAS[d].capitalize(), "i": d,
+                "aberto": f"aberto_{d}" in form,
+                "abre": form.get(f"abre_{d}", ""), "fecha": form.get(f"fecha_{d}", ""),
+            }
+            for d in range(7)
+        ]
+        return linhas, form["duracao"]
+    linhas = []
+    for d in range(7):
+        janela = atual.dias.get(d)
+        linhas.append(
+            {
+                "nome": horario.NOMES_DIAS[d].capitalize(), "i": d, "aberto": janela is not None,
+                "abre": janela[0].strftime("%H:%M") if janela else "09:00",
+                "fecha": janela[1].strftime("%H:%M") if janela else "18:00",
+            }
+        )
+    return linhas, str(atual.duracao_min)
+
+
 def _pagina(
     request: Request,
     session: Session,
@@ -191,6 +218,7 @@ def _pagina(
         dados["publicada"] = conhecimento.ler(session, PUBLICADO)
         dados["texto_max"] = TEXTO_MAX
         dados.setdefault("lacunas", [])
+        dados["horario_linhas"], dados["horario_duracao"] = _linhas_horario(session, form or {})
         if "numeros_ausentes" not in dados:
             dados["numeros_ausentes"] = (
                 organizador.numeros_ausentes(cfg.informacoes_texto, rascunho) if rascunho else []
@@ -277,6 +305,34 @@ def salvar_informacoes(
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=salvo", status.HTTP_303_SEE_OTHER
     )
+
+
+@router.post("/informacoes/horario", response_model=None)
+def salvar_horario(
+    request: Request, session: SessionDep, form: Formulario
+) -> HTMLResponse | RedirectResponse:
+    dias = {
+        d: (form.get(f"abre_{d}", ""), form.get(f"fecha_{d}", "")) if f"aberto_{d}" in form
+        else None
+        for d in range(7)
+    }
+    try:
+        duracao = int(form.get("duracao", "").strip())
+    except ValueError:
+        erro = (
+            f"Duração do atendimento: informe de {horario.DURACAO_MIN} "
+            f"a {horario.DURACAO_MAX} minutos."
+        )
+    else:
+        try:
+            horario.salvar(session, dias, duracao)
+        except horario.HorarioInvalidoConfig as e:  # mensagens fixas do serviço
+            erro = str(e)
+        else:
+            return RedirectResponse(
+                "/painel/configuracoes/informacoes?msg=horario_salvo", status.HTTP_303_SEE_OTHER
+            )
+    return _pagina(request, session, "informacoes", erro=erro, status_code=422, form=form)
 
 
 @router.post("/informacoes/organizar", response_class=HTMLResponse)

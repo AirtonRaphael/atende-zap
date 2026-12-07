@@ -54,9 +54,15 @@ tokens de saída) e `ORGANIZADOR_TIMEOUT` (padrão `180`, segundos). Alguns prov
 limitam a saída a menos que isso (por exemplo, modelos da Groq e do Gemini): se o Organizar
 falhar com erro 400, diminua `ORGANIZADOR_MAX_TOKENS`.
 
-Os horários de funcionamento que o bot informa aos clientes vêm desse texto. Já os horários
-livres da agenda continuam vindo do `.env` (`AGENDA_ABRE`, `AGENDA_FECHA`, `AGENDA_DIAS`,
-`AGENDA_DURACAO_MIN`), que são o padrão da instalação. Mantenha os dois iguais.
+**Horário de funcionamento** (bloco no topo da aba Informações): dias, horário de abrir e de fechar
+e duração do atendimento. É a fonte única: a agenda só oferece horários dentro dele e o bot recebe
+o mesmo horário no prompt (ele vale mais que o texto livre, se os dois discordarem). Vale assim que
+você clica em **Salvar horário**, sem precisar publicar. `AGENDA_ABRE`, `AGENDA_FECHA`,
+`AGENDA_DIAS` e `AGENDA_DURACAO_MIN` do `.env` só preenchem o valor inicial.
+
+> **Atualizando uma instalação existente:** a migração `0010` (`alembic upgrade head`) copia o
+> horário atual do `.env` para o banco. Depois disso, edite o horário no painel; mudar o `.env`
+> não altera mais nada.
 
 **Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
 o bot**, as respostas dela viram aprendizados pendentes. Você aprova (podendo editar o texto) ou
