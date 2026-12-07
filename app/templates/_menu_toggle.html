@@ -1,0 +1,11 @@
+<script>
+(function () {
+  var b = document.getElementById("alternar-barra"), barra = document.getElementById("barra");
+  if (!b || !barra || b.dataset.ligado) return;
+  b.dataset.ligado = "1";
+  b.addEventListener("click", function () {
+    var aberta = barra.classList.toggle("aberta");
+    b.setAttribute("aria-expanded", aberta ? "true" : "false");
+  });
+})();
+</script>

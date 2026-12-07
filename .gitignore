@@ -9,3 +9,6 @@ htmlcov/
 # credenciais de conta de serviço
 *service-account*.json
 credenciais/
+
+# binário standalone do Tailwind (baixado localmente, veja scripts/build_css.sh)
+.bin/

@@ -1,15 +1,31 @@
 {% extends "base.html" %}
 {% block corpo %}
 <div class="painel">
-  <aside class="barra" aria-label="Menu do administrador">
-    <a class="marca" href="/admin">Admin <span>· plataforma</span></a>
-    <nav class="links" aria-label="Admin">
-      <a href="/admin"{% if secao == "dashboard" %} aria-current="page"{% endif %}>Dashboard</a>
-      <a href="/admin/tenants"{% if secao == "tenants" %} aria-current="page"{% endif %}>Tenants</a>
-    </nav>
+  <header class="topo-movel">
+    <a class="marca" href="/admin">Admin</a>
+    <button type="button" id="alternar-barra" class="alternar" aria-controls="barra" aria-expanded="false">Menu</button>
+  </header>
+  <aside id="barra" class="barra" aria-label="Menu do administrador">
+    <div class="barra-corpo">
+      <a class="marca" href="/admin">Admin <span>· plataforma</span></a>
+      <nav class="links" aria-label="Admin">
+        <a href="/admin"{% if secao == "dashboard" %} aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+          Dashboard
+        </a>
+        <a href="/admin/tenants"{% if secao == "tenants" %} aria-current="page"{% endif %}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"></path><path d="M5 21V7l8-4v18"></path><path d="M19 21V11l-6-4"></path></svg>
+          Tenants
+        </a>
+      </nav>
+    </div>
+    <div class="conta-rodape">
+      {% include "_conta_menu.html" %}
+    </div>
   </aside>
   <main>
     {% block conteudo %}{% endblock %}
   </main>
 </div>
+{% include "_menu_toggle.html" %}
 {% endblock %}

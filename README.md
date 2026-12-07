@@ -22,6 +22,25 @@ curl localhost:8000/health
   O banco `atende_test` precisa existir antes: `docker compose exec -T postgres psql -U atende -d atende -c "CREATE DATABASE atende_test"`.
   O CI roda os dois conjuntos.
 
+## CSS do painel (Tailwind)
+
+O visual do painel e do admin usa Tailwind CSS v4, compilado para `app/static/painel.css`
+a partir de `app/static/src/input.css` (tokens de cor e tema em `@theme`, não há
+`tailwind.config.js` — é a config nativa em CSS do Tailwind v4). Sem Node/npm: usa o
+binário standalone do Tailwind.
+
+```bash
+mkdir -p .bin
+curl -sL https://github.com/tailwindlabs/tailwindcss/releases/latest/download/tailwindcss-linux-x64 -o .bin/tailwindcss
+chmod +x .bin/tailwindcss
+./scripts/build_css.sh          # build único (minificado)
+./scripts/build_css.sh watch    # recompila a cada alteração, durante o desenvolvimento
+```
+
+`app/static/painel.css` é gerado — não edite à mão, edite `app/static/src/input.css`
+e rode o build de novo. O arquivo compilado é commitado, então produção não precisa
+do binário nem do build.
+
 ## Imagem de produção
 
 `docker build --target prod -t atende:prod .` gera a imagem sem dependências de dev, sem

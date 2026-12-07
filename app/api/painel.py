@@ -14,7 +14,13 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import criar_whatsapp, exigir_tenant_ativo, get_llm, get_whatsapp_http
+from app.api.deps import (
+    criar_whatsapp,
+    exigir_tenant_ativo,
+    get_llm,
+    get_usuario_atual,
+    get_whatsapp_http,
+)
 from app.core.config import settings
 from app.db.session import get_session
 from app.integrations.whatsapp import WhatsAppError
@@ -90,8 +96,10 @@ def barra_lateral(session: Session, tenant_id: int, filtro: str = "todas") -> li
 def contexto(session: Session, tenant_id: int, request: Request, **extra) -> dict:
     """Dados comuns a todas as telas: nome do negócio e barra lateral (com o filtro do cookie)."""
     filtro = filtro_da_requisicao(request)
+    usuario = get_usuario_atual(session, request.cookies.get("access_token"))
     return {
         "negocio": configuracao.obter(session, tenant_id).negocio_nome,
+        "usuario": {"email": usuario.email},
         "barra": barra_lateral(session, tenant_id, filtro),
         "filtro_barra": filtro,
         "contagens": painel_conversas.contagens(session, tenant_id),

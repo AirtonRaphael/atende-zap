@@ -217,7 +217,7 @@ def test_404(client_autenticado):
 
 def test_css_servido(client):
     r = client.get("/static/painel.css")
-    assert r.status_code == 200 and "--verde" in r.text
+    assert r.status_code == 200 and "--color-brand-500" in r.text
 
 
 def test_barra_lateral_lista_conversas_com_status_e_hora(client_autenticado):
@@ -243,7 +243,7 @@ def test_barra_vira_menu_no_celular(client_autenticado):
     assert 'id="alternar-barra"' in html and 'aria-controls="barra"' in html
     assert 'aria-expanded="false"' in html
     css = client_autenticado.get("/static/painel.css").text
-    assert "max-width: 767px" in css
+    assert "max-width:767px" in css
 
 
 def test_css_e_js_levam_versao_na_url(client_autenticado):
