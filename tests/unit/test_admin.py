@@ -13,8 +13,8 @@ def test_assinante_nao_acessa_admin(client_autenticado):
 
 
 def test_nao_autenticado_nao_acessa_admin(client):
-    r = client.get("/admin")
-    assert r.status_code == 401
+    r = client.get("/admin", follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 def test_lista_tenants(client_admin_autenticado, tenant):

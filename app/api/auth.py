@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_usuario_atual
 from app.core.config import settings
 from app.core.jwt import TokenInvalido, decodificar, gerar_access_token, gerar_refresh_token
 from app.db.session import get_session
@@ -37,9 +38,15 @@ def _set_cookies(resposta, access_token: str, refresh_token: str) -> None:
                          secure=settings.jwt_cookie_secure, path="/")
 
 
-@router.get("/login", response_class=HTMLResponse)
-def tela_login(request: Request) -> HTMLResponse:
-    return templates.TemplateResponse(request, "login.html", {"erro": None})
+@router.get("/login")
+def tela_login(request: Request, session: SessionDep):
+    """Já logado? Manda pro painel certo em vez de mostrar o form de novo."""
+    try:
+        usuario = get_usuario_atual(session, request.cookies.get("access_token"))
+    except HTTPException:
+        return templates.TemplateResponse(request, "login.html", {"erro": None})
+    destino = "/admin" if usuario.role == RoleUsuario.admin else "/painel"
+    return RedirectResponse(destino, status_code=303)
 
 
 @router.post("/login")

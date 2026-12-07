@@ -183,7 +183,8 @@ def test_erro_em_uma_secao_nao_perde_horario_salvo(client_autenticado, session, 
 
 @pytest.mark.parametrize("rota", [FATOS, SERVICOS])
 def test_exige_login(client, rota):
-    assert client.post(rota, data={}).status_code == 401
+    r = client.post(rota, data={}, follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 @pytest.mark.parametrize("rota,dados", [

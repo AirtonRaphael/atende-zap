@@ -51,7 +51,10 @@ def _configurar(session, tenant):
     ],
 )
 def test_pagina_exige_login(client, tenant, metodo, rota):
-    assert getattr(client, metodo)(rota).status_code == 401
+    # `/painel/configuracoes` sem aba redireciona pra "negocio" antes mesmo de checar login;
+    # por isso seguimos os redirects e conferimos o destino final, não o primeiro salto.
+    r = getattr(client, metodo)(rota)
+    assert r.status_code == 200 and r.url.path == "/login"
 
 
 def test_pagina_mostra_mascara_e_nao_o_segredo(client_autenticado, session, tenant):

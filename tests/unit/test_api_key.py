@@ -32,4 +32,4 @@ def test_mensagens_protegida(client, tenant, com_token):
 def test_health_e_painel_nao_usam_api_key(client, com_token):
     assert client.get("/health").status_code == 200
     r = client.get("/painel", follow_redirects=False)
-    assert r.status_code == 401  # pede login (JWT), não X-API-Key
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")  # pede login (JWT), não X-API-Key

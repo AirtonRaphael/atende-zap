@@ -82,7 +82,8 @@ def test_rejeita_nenhum_dia_aberto(client_autenticado, session):
 
 
 def test_exige_login(client):
-    assert client.post(URL, data=_form()).status_code == 401
+    r = client.post(URL, data=_form(), follow_redirects=False)
+    assert r.status_code == 303 and r.headers["location"].startswith("/login")
 
 
 def test_exige_csrf(client_autenticado, session, tenant):
