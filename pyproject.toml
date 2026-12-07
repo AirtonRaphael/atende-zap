@@ -33,3 +33,6 @@ ignore = ["UP042"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "postgres: roda só com TEST_DATABASE_URL apontando para um Postgres de teste descartável",
+]

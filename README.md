@@ -8,6 +8,26 @@ docker compose up --build
 curl localhost:8000/health
 ```
 
+## Testes
+
+- `make test`: suíte inteira. Roda em SQLite em memória; não precisa de Postgres.
+- Testes de Postgres (migrações completas, índice único parcial) ficam marcados com
+  `postgres`. Rodam só com `TEST_DATABASE_URL` apontando para um banco **descartável cujo nome
+  termina em `test`**, porque o teste apaga o schema `public` antes de cada caso:
+
+  ```bash
+  docker compose exec -T -e TEST_DATABASE_URL=postgresql+psycopg://atende:atende@postgres:5432/atende_test api pytest -m postgres
+  ```
+
+  O banco `atende_test` precisa existir antes: `docker compose exec -T postgres psql -U atende -d atende -c "CREATE DATABASE atende_test"`.
+  O CI roda os dois conjuntos.
+
+## Imagem de produção
+
+`docker build --target prod -t atende:prod .` gera a imagem sem dependências de dev, sem
+`--reload`, com usuário não-root (uid 10001). Ela não roda migrações: aplique `alembic upgrade head`
+antes de subir a versão nova. O compose usa o alvo `dev`.
+
 ## Deploy / atualização
 
 Ao atualizar uma instalação que já está no ar para a versão com o agente de IA:

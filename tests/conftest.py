@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -12,6 +14,16 @@ from app.db.session import get_session
 from app.integrations.calendario import FakeCalendar
 from app.main import app as fastapi_app
 from tests.unit.recuperacao import FakeLLMRecuperador
+
+
+def pytest_collection_modifyitems(config, items):
+    """Testes `postgres` só rodam quando TEST_DATABASE_URL existe (CI ou dev com Postgres)."""
+    if os.environ.get("TEST_DATABASE_URL"):
+        return
+    pular = pytest.mark.skip(reason="defina TEST_DATABASE_URL para rodar testes de Postgres")
+    for item in items:
+        if "postgres" in item.keywords:
+            item.add_marker(pular)
 
 
 @pytest.fixture(autouse=True)

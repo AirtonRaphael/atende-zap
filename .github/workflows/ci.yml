@@ -3,6 +3,21 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: atende
+          POSTGRES_PASSWORD: atende
+          POSTGRES_DB: atende_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U atende"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://atende:atende@localhost:5432/atende_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -14,3 +29,16 @@ jobs:
         with: { node-version: "22" }
       - run: node --test n8n/test/
       - run: python scripts/gerar_workflow.py --check
+
+  imagem:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target prod -t atende:prod .
+      - name: runtime importa e roda sem root, a partir do código do repo
+        run: |
+          docker run --rm atende:prod python -c "import app.main, fastapi, sqlalchemy, alembic, psycopg, anthropic, jwt, cryptography, jinja2, httpx; print('ok')"
+          docker run --rm atende:prod python -c "import app.main as m; print(m.__file__)" | grep -q '^/srv/'
+          docker run --rm atende:prod sh -c 'test -f app/templates/base.html && test "$(id -u)" != 0'
+      - name: comando de produção sem --reload
+        run: "! docker image inspect atende:prod --format '{{json .Config.Cmd}}' | grep -q reload"
