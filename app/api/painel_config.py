@@ -164,6 +164,7 @@ def _pagina(
         erro = "Token/segredo ilegível: a CONFIG_CHAVE mudou ou está vazia. Cole-os de novo."
     dados = contexto(
         session,
+        request,
         aba=aba,
         abas=ABAS,
         cfg=cfg,

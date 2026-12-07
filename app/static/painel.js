@@ -2,17 +2,35 @@
   "use strict";
   var INTERVALO_CONVERSA = 4000, INTERVALO_LISTA = 10000;
 
-  // Lista lateral: atualiza a cada 10 s (sem recarregar a página).
-  var lista = document.getElementById("barra-conversas");
-  if (lista) {
-    setInterval(function () {
-      if (document.hidden) return;
-      fetch("/painel/barra" + (lista.dataset.ativa ? "?ativa=" + encodeURIComponent(lista.dataset.ativa) : ""), {
-        credentials: "same-origin"
-      }).then(function (r) { return r.ok ? r.text() : null; })
-        .then(function (html) { if (html !== null) lista.innerHTML = html; })
+  // Barra lateral: chips de filtro + lista, atualizados a cada 10 s e ao trocar o filtro.
+  var barra = document.getElementById("barra-lista");
+  if (barra) {
+    var filtro = barra.dataset.filtro || "todas", pedido = 0;
+    var recarregar = function () {
+      var n = ++pedido;
+      var q = "?status=" + encodeURIComponent(filtro);
+      if (barra.dataset.ativa) q += "&ativa=" + encodeURIComponent(barra.dataset.ativa);
+      return fetch("/painel/barra" + q, { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (html) { if (html !== null && n === pedido) barra.innerHTML = html; })
         .catch(function () {});
-    }, INTERVALO_LISTA);
+    };
+    barra.addEventListener("click", function (e) {
+      var chip = e.target.closest("button[data-filtro]");
+      if (!chip) return;
+      filtro = chip.dataset.filtro;
+      try {
+        document.cookie = "filtro_barra=" + filtro + "; path=/painel; max-age=31536000; SameSite=Lax";
+      } catch (err) {}
+      Array.prototype.forEach.call(barra.querySelectorAll("button[data-filtro]"), function (b) {
+        b.setAttribute("aria-pressed", b === chip ? "true" : "false");
+      });
+      recarregar().then(function () {
+        var novo = barra.querySelector('button[data-filtro="' + filtro + '"]');
+        if (novo) novo.focus();
+      });
+    });
+    setInterval(function () { if (!document.hidden) recarregar(); }, INTERVALO_LISTA);
   }
 
   var conversa = document.getElementById("conversa");

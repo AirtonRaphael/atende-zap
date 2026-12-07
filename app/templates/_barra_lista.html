@@ -1,0 +1,8 @@
+<nav class="filtros-barra" aria-label="Filtrar conversas por status">
+  {% for chave, rotulo in [("todas", "Todas"), ("humano", "Com humano"), ("bot", "Com bot"), ("fechada", "Fechadas")] %}
+  <button type="button" class="filtro" data-filtro="{{ chave }}" aria-pressed="{{ 'true' if filtro_barra == chave else 'false' }}">{{ rotulo }} <span class="contagem">{{ contagens[chave] }}</span></button>
+  {% endfor %}
+</nav>
+<ul class="barra-conversas" id="barra-conversas">
+  {% include "_barra_conversas.html" %}
+</ul>

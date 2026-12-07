@@ -9,7 +9,7 @@ from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
@@ -73,24 +73,43 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 BARRA_MAX = 40  # conversas na barra lateral
+FILTROS = ("todas", "humano", "bot", "fechada")
+COOKIE_FILTRO = "filtro_barra"
 
 
-def barra_lateral(session: Session) -> list[dict]:
-    """Conversas mais recentes para a barra lateral (status e hora da última mensagem)."""
+def normalizar_filtro(valor: str | None) -> str:
+    """Só aceita os valores conhecidos; qualquer outra coisa vira "todas"."""
+    return valor if valor in FILTROS else "todas"
+
+
+def filtro_da_requisicao(request: Request, status: str | None = None) -> str:
+    """O parâmetro `status` (se enviado) vale mais que o cookie; ambos são validados."""
+    if status is not None:
+        return normalizar_filtro(status)
+    return normalizar_filtro(request.cookies.get(COOKIE_FILTRO))
+
+
+def barra_lateral(session: Session, filtro: str = "todas") -> list[dict]:
+    """Conversas mais recentes (do filtro) para a barra lateral."""
     stmt = (
         select(Conversa, Cliente)
         .join(Cliente, Cliente.id == Conversa.cliente_id)
         .order_by(Conversa.atualizada_em.desc(), Conversa.id.desc())
         .limit(BARRA_MAX)
     )
+    if filtro != "todas":
+        stmt = stmt.where(Conversa.status == StatusConversa(filtro))
     return [{"conversa": c, "cliente": cli} for c, cli in session.execute(stmt)]
 
 
-def contexto(session: Session, **extra) -> dict:
-    """Dados comuns a todas as telas: nome do negócio e barra lateral."""
+def contexto(session: Session, request: Request, **extra) -> dict:
+    """Dados comuns a todas as telas: nome do negócio e barra lateral (com o filtro do cookie)."""
+    filtro = filtro_da_requisicao(request)
     return {
         "negocio": configuracao.obter(session).negocio_nome,
-        "barra": barra_lateral(session),
+        "barra": barra_lateral(session, filtro),
+        "filtro_barra": filtro,
+        "contagens": _contagens(session),
         "aprendizados_pendentes": session.scalar(
             select(func.count()).select_from(Aprendizado).where(
                 Aprendizado.status == aprendizado.PENDENTE
@@ -110,34 +129,19 @@ def _contagens(session: Session) -> dict[str, int]:
 
 @router.get("", response_class=HTMLResponse)
 def lista(
-    request: Request, session: SessionDep, status: StatusConversa | None = None
-) -> HTMLResponse:
-    ultima = (
-        select(Mensagem.conversa_id, func.max(Mensagem.id).label("msg_id"))
-        .group_by(Mensagem.conversa_id)
-        .subquery()
-    )
-    stmt = (
-        select(Conversa, Cliente, Mensagem)
-        .join(Cliente, Cliente.id == Conversa.cliente_id)
-        .outerjoin(ultima, ultima.c.conversa_id == Conversa.id)
-        .outerjoin(Mensagem, Mensagem.id == ultima.c.msg_id)
-        .order_by(Conversa.atualizada_em.desc(), Conversa.id.desc())
-    )
-    if status is not None:
-        stmt = stmt.where(Conversa.status == status)
-    conversas = [
-        {"conversa": c, "cliente": cli, "ultima": m} for c, cli, m in session.execute(stmt)
-    ]
+    request: Request,
+    session: SessionDep,
+    filtro_q: Annotated[str | None, Query(alias="status")] = None,
+):
+    """Sem lista própria: abre a conversa do topo da barra lateral (ou mostra o estado vazio)."""
+    filtro = filtro_da_requisicao(request, filtro_q)
+    topo = barra_lateral(session, filtro)[:1]
+    if topo:
+        return RedirectResponse(
+            f"/painel/conversas/{topo[0]['conversa'].id}", status.HTTP_303_SEE_OTHER
+        )
     return templates.TemplateResponse(
-        request,
-        "lista.html",
-        contexto(
-            session,
-            conversas=conversas,
-            filtro=status.value if status else "todas",
-            contagens=_contagens(session),
-        ),
+        request, "lista.html", contexto(session, request, filtro=filtro)
     )
 
 
@@ -171,6 +175,7 @@ def detalhe(
         "conversa.html",
         contexto(
             session,
+            request,
             conversa=conversa,
             cliente=session.get(Cliente, conversa.cliente_id),
             mensagens=mensagens,
@@ -272,9 +277,22 @@ def novas_mensagens(
 
 
 @router.get("/barra", response_class=HTMLResponse)
-def barra(request: Request, session: SessionDep, ativa: str = "") -> HTMLResponse:
-    """Lista lateral de conversas (atualizada por polling)."""
+def barra(
+    request: Request,
+    session: SessionDep,
+    ativa: str = "",
+    filtro_q: Annotated[str | None, Query(alias="status")] = None,
+) -> HTMLResponse:
+    """Chips + lista lateral de conversas (atualizada por polling e ao trocar o filtro)."""
     ativa_id = int(ativa) if re.fullmatch(r"[0-9]{1,18}", ativa) else None
+    filtro = filtro_da_requisicao(request, filtro_q)
     return templates.TemplateResponse(
-        request, "_barra_conversas.html", {"barra": barra_lateral(session), "ativa_id": ativa_id}
+        request,
+        "_barra_lista.html",
+        {
+            "barra": barra_lateral(session, filtro),
+            "ativa_id": ativa_id,
+            "filtro_barra": filtro,
+            "contagens": _contagens(session),
+        },
     )

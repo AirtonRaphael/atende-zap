@@ -22,25 +22,8 @@ main { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; min-width: 0; 
 .marca { display: block; font-weight: 600; text-decoration: none; }
 .marca span { font-weight: 400; opacity: .7; }
 
-.filtros { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-.filtro {
-  text-decoration: none; padding: 6px 12px; border: 1px solid var(--borda);
-  border-radius: 999px; background: var(--cartao); font-size: 14px;
-}
-.filtro.ativo { background: var(--texto); color: #fff; border-color: var(--texto); }
 .contagem { opacity: .65; margin-left: 2px; font-variant-numeric: tabular-nums; }
 
-.conversas { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.conversa {
-  display: grid; grid-template-columns: 76px 180px 1fr auto; gap: 12px; align-items: center;
-  padding: 12px 14px; background: var(--cartao); border: 1px solid var(--borda);
-  border-radius: var(--raio); text-decoration: none;
-}
-.conversa:hover, .conversa:focus-visible { border-color: var(--texto); }
-.quem { display: flex; flex-direction: column; min-width: 0; }
-.tel { color: var(--suave); font-size: 13px; font-variant-numeric: tabular-nums; margin: 0; }
-.previa { color: var(--suave); font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.previa em { font-style: normal; font-weight: 600; }
 time { color: var(--suave); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 .status {
@@ -81,9 +64,6 @@ button:hover { filter: brightness(1.1); }
 .nota { font-size: 12px; margin-top: 24px; }
 
 @media (max-width: 1000px) {
-  .conversa { grid-template-columns: 1fr auto; }
-  .conversa .status { grid-column: 1 / -1; justify-self: start; }
-  .previa { grid-column: 1 / -1; }
   .msg { max-width: 90%; }
 }
 
@@ -133,6 +113,15 @@ input {
 .barra-conversas strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .barra-conversas time { color: rgba(255, 255, 255, .65); }
 .barra-conversas .vazio { color: rgba(255, 255, 255, .6); font-size: 13px; padding: 8px; }
+.filtros-barra { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.filtro {
+  font: inherit; font-size: 12px; padding: 3px 9px; border-radius: 999px; cursor: pointer;
+  border: 1px solid rgba(255, 255, 255, .35); background: transparent; color: #fff;
+}
+.filtro:hover { background: rgba(255, 255, 255, .14); }
+.filtro[aria-pressed="true"] { background: #fff; color: var(--texto); border-color: #fff; font-weight: 600; }
+.filtro:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.dica-menu { display: none; }
 .topo-movel { display: none; }
 
 /* Abas de Configurações */
@@ -172,6 +161,7 @@ textarea {
   .barra { grid-area: barra; }
   main { grid-area: main; padding: 16px 12px 40px; }
   .acoes { flex-wrap: wrap; }
+  .dica-menu { display: block; }
 }
 
 /* Conversa: cabeçalho e rodapé fixos; só o histórico rola */

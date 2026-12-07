@@ -11,9 +11,9 @@
       <a href="/painel"{% if secao == "conversas" %} aria-current="page"{% endif %}>Conversas</a>
       <a href="/painel/configuracoes"{% if secao == "configuracoes" %} aria-current="page"{% endif %}>Configurações{% if aprendizados_pendentes %} <span class="contador" title="Aprendizados para revisar">{{ aprendizados_pendentes }}</span>{% endif %}</a>
     </nav>
-    <ul class="barra-conversas" id="barra-conversas" data-ativa="{{ ativa_id or '' }}">
-      {% include "_barra_conversas.html" %}
-    </ul>
+    <div id="barra-lista" data-ativa="{{ ativa_id or '' }}" data-filtro="{{ filtro_barra }}">
+      {% include "_barra_lista.html" %}
+    </div>
   </aside>
   <main{% block atributos_main %}{% endblock %}>{% block conteudo %}{% endblock %}</main>
 </div>

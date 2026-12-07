@@ -8,5 +8,5 @@
   </a>
 </li>
 {% else %}
-<li class="vazio">Nenhuma conversa ainda.</li>
+<li class="vazio">Nenhuma conversa{% if filtro_barra != "todas" %} neste filtro{% else %} ainda{% endif %}.</li>
 {% endfor %}
