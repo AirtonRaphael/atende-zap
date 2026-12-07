@@ -30,6 +30,9 @@ antes de subir a versão nova. O compose usa o alvo `dev`.
 
 ## Deploy / atualização
 
+Deploy automatizado (dev e prod, via `scripts/deploy.sh` / `make deploy-dev` / `make deploy-prod`):
+veja [docs/deploy.md](docs/deploy.md).
+
 Ao atualizar uma instalação que já está no ar para a versão com o agente de IA:
 
 1. Reconstrua a imagem e suba os serviços: `docker compose up -d --build`.

@@ -1,0 +1,52 @@
+services:
+  api:
+    build: { context: ., target: prod }
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://atende:atende@postgres:5432/atende
+      # configuração do WhatsApp fica no banco (Painel > Configurações); aqui só infraestrutura
+      CONFIG_CHAVE: ${CONFIG_CHAVE:-}
+      PAINEL_URL: ${PAINEL_URL:-http://localhost:8000}
+      N8N_WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+    ports: ["8000:8000"]
+    # sem volume de código: produção roda o que está dentro da imagem, não o host
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: atende
+      POSTGRES_PASSWORD: atende
+      POSTGRES_DB: atende
+    # sem publicar 5432: produção não precisa expor o banco pra fora da rede do compose
+    volumes: ["pgdata_prod:/var/lib/postgresql/data"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atende"]
+      interval: 5s
+      retries: 10
+
+  n8n:
+    image: n8nio/n8n:latest
+    # publicado porque é preciso acessar a UI do n8n para configurar/importar workflows;
+    # se o host tiver um reverse proxy, prefira expor só por ele e tirar esta porta.
+    ports: ["5678:5678"]
+    environment:
+      N8N_HOST: localhost
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      GENERIC_TIMEZONE: America/Sao_Paulo
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      API_URL: http://api:8000
+    volumes: ["n8ndata_prod:/home/node/.n8n", "./n8n/workflows:/workflows:ro"]
+    restart: unless-stopped
+    depends_on: [api]
+
+  # Sem o serviço `tunel`: é só pra testar em dev sem domínio fixo. Em produção, use um
+  # domínio de verdade e um reverse proxy com TLS (nginx/Caddy/Traefik) na frente deste
+  # compose — isso não é automatizado aqui, fica por conta de quem hospeda.
+
+volumes:
+  pgdata_prod:
+  n8ndata_prod:
