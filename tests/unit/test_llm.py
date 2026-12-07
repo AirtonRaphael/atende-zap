@@ -317,6 +317,45 @@ def test_gemini_400_de_chave_invalida_e_marcado_sem_repassar_o_texto():
     assert str(erro.value) == "gemini: HTTP 400 chave"
 
 
+def test_conversar_com_formato_json_e_limite_proprio():
+    vistos = []
+
+    def handler(req):
+        vistos.append((json.loads(req.content), req.extensions["timeout"]["read"]))
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant",
+                                                                   "content": "{}"}}]})
+
+    llm = GroqLLM("k", "m", client=_client(handler))
+    llm.conversar(MSGS, [], so_texto=True, limite_seg=7.5, formato_json=True)
+    llm.conversar(MSGS, FERRAMENTAS)
+    assert vistos[0][0]["response_format"] == {"type": "json_object"} and vistos[0][1] == 7.5
+    assert "response_format" not in vistos[1][0]  # o agente principal não é afetado
+    assert vistos[1][1] != 7.5
+
+
+def test_provedor_que_recusa_json_mode_refaz_sem_ele_e_lembra():
+    vistos = []
+
+    def handler(req):
+        corpo = json.loads(req.content)
+        vistos.append("response_format" in corpo)
+        if "response_format" in corpo:
+            return httpx.Response(400, json={"error": "response_format unsupported"})
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant",
+                                                                   "content": "{}"}}]})
+
+    llm = GroqLLM("k", "m", client=_client(handler))
+    assert llm.conversar(MSGS, [], formato_json=True).texto == "{}"
+    llm.conversar(MSGS, [], formato_json=True)
+    assert vistos == [True, False, False]
+
+
+def test_fake_registra_limite_e_formato():
+    fake = FakeLLM(["{}"])
+    fake.conversar(MSGS, [], so_texto=True, limite_seg=3.0, formato_json=True)
+    assert (fake.limites_vistos, fake.json_vistos) == ([3.0], [True])
+
+
 def test_conversar_sem_ferramentas_nao_envia_tools_nem_tool_choice():
     vistos = []
 

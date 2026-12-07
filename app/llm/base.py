@@ -53,12 +53,20 @@ class LLM(Protocol):
         ...
 
     def conversar(
-        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+        self,
+        mensagens: Mensagens,
+        ferramentas: list[dict[str, Any]],
+        so_texto: bool = False,
+        limite_seg: float | None = None,
+        formato_json: bool = False,
     ) -> RespostaLLM:
         """Como `responder`, mas o modelo pode pedir chamadas de ferramentas.
 
         `so_texto=True` obriga resposta em texto (tool_choice "none"). As definições das
         ferramentas continuam indo: o histórico pode ter chamadas e a Anthropic recusa
         tool_use/tool_result sem `tools`.
+
+        `limite_seg` troca o timeout desta chamada (e, na Anthropic, desliga a retentativa);
+        `formato_json=True` pede saída JSON onde o provedor tem esse modo (os demais ignoram).
         """
         ...

@@ -179,5 +179,16 @@ def test_erro_do_llm_sobe(base):
         recuperar(FakeLLM([LLMError("timeout")]), base, [], "oi")
 
 
+def test_recuperador_pede_json_e_tem_limite_proprio_de_tempo(base, monkeypatch):
+    from app.core.config import settings
+
+    llm, _ = _recuperar(base, rec("saudacao"))
+    assert llm.json_vistos == [True] and llm.limites_vistos == [recuperador.LIMITE_SEG]
+    assert recuperador.LIMITE_SEG == 15.0
+    monkeypatch.setattr(settings, "llm_timeout", 8.0)
+    llm, _ = _recuperar(base, rec("saudacao"))
+    assert llm.limites_vistos == [8.0]
+
+
 def test_json_dump_nao_depende_do_texto_do_modelo():
     assert json.loads(rec("saudacao"))["intencao"] == "saudacao"

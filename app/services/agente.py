@@ -36,7 +36,7 @@ log = logging.getLogger(__name__)
 HISTORICO_MAX = 10  # mensagens anteriores enviadas ao modelo
 CARACTERES_POR_MENSAGEM = 1000  # cada mensagem do histórico é cortada nesse tamanho
 MAX_RODADAS = 4  # chamadas ao modelo por mensagem do cliente
-PRAZO_TOTAL_SEG = 45  # sem nova rodada depois disso (o n8n espera a API por 60 s)
+PRAZO_TOTAL_SEG = 45  # nova rodada só se sobrar o timeout do LLM (o n8n espera 60 s)
 RESPOSTA_MAX_CARACTERES = 1000  # resposta cortada antes de ir ao WhatsApp
 LIMITE_RESPOSTAS_HORA = 20  # respostas do bot por conversa por hora; acima, transfere
 CONTEXTO_RECUPERADOR = 4  # mensagens anteriores que o recuperador lê (além da atual)
@@ -261,8 +261,10 @@ def responder(
     resultados: list[str] = []
 
     for rodada in range(MAX_RODADAS):
-        if relogio() - inicio >= PRAZO_TOTAL_SEG:
-            log.warning("conversa %s: prazo de %ss estourado", conversa.id, PRAZO_TOTAL_SEG)
+        # a rodada pode levar até `llm_timeout`: só começa se couber no prazo total
+        if PRAZO_TOTAL_SEG - (relogio() - inicio) < settings.llm_timeout:
+            log.warning("conversa %s: sem tempo para outra rodada (prazo %ss)",
+                        conversa.id, PRAZO_TOTAL_SEG)
             return erro()
         ultima = rodada == MAX_RODADAS - 1  # última: o modelo não pode chamar ferramentas
         try:

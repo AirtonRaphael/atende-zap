@@ -131,6 +131,7 @@ class AnthropicLLM:
         mensagens: Mensagens,
         ferramentas: list[dict[str, Any]] | None,
         so_texto: bool = False,
+        limite_seg: float | None = None,
     ):
         system, msgs = _converter(mensagens)
         kwargs: dict[str, Any] = {
@@ -145,12 +146,17 @@ class AnthropicLLM:
             kwargs["tools"] = _ferramentas(ferramentas)
             if so_texto:
                 kwargs["tool_choice"] = {"type": "none"}
+        # chamada com limite próprio: prazo menor e sem retentativa (que dobraria o tempo)
+        cliente = (
+            self._client if limite_seg is None
+            else self._client.with_options(timeout=limite_seg, max_retries=0)
+        )
         try:
             if _suporta_fallback(self.modelo):
-                return self._client.beta.messages.create(
+                return cliente.beta.messages.create(
                     betas=[_FALLBACK_BETA], fallbacks="default", **kwargs
                 )
-            return self._client.messages.create(**kwargs)
+            return cliente.messages.create(**kwargs)
         except anthropic.APIStatusError as e:
             raise LLMError(f"anthropic: HTTP {e.status_code}") from e
         except anthropic.APITimeoutError as e:
@@ -159,9 +165,14 @@ class AnthropicLLM:
             raise LLMError(f"anthropic: {type(e).__name__}") from e
 
     def conversar(
-        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+        self,
+        mensagens: Mensagens,
+        ferramentas: list[dict[str, Any]],
+        so_texto: bool = False,
+        limite_seg: float | None = None,
+        formato_json: bool = False,  # sem modo JSON na Anthropic: o prompt basta
     ) -> RespostaLLM:
-        resp = self._chamar(mensagens, ferramentas, so_texto)
+        resp = self._chamar(mensagens, ferramentas, so_texto, limite_seg)
         if resp.stop_reason == "refusal":
             raise LLMError("anthropic: recusa")
         blocos = [b.model_dump(mode="json", exclude_none=True) for b in resp.content]

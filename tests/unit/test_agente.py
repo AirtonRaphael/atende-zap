@@ -859,6 +859,38 @@ def test_prazo_total_inclui_o_recuperador(session, conversa):
     assert (r.texto, r.falhou) == (RESPOSTA_ERRO_LLM, True)
 
 
+def test_rodada_so_comeca_com_tempo_para_um_timeout_inteiro(session, conversa, monkeypatch):
+    monkeypatch.setattr(settings, "llm_timeout", 20.0)
+    limite = agente.PRAZO_TOTAL_SEG - 20.0
+    _msg(session, conversa, "oi")
+    llm = _llm_roteirizado(rec("saudacao"), _resp("não deveria chegar aqui"))
+    r = responder(
+        session, llm, FakeCalendar(), conversa, TEL, "Ana", agora=AGORA,
+        relogio=_Relogio([0.0, limite + 0.5]),
+    )
+    assert len(llm.chamadas) == 1  # só o recuperador
+    assert (r.texto, r.falhou) == (RESPOSTA_ERRO_LLM, True)
+    llm = _llm_roteirizado(rec("saudacao"), _resp("Olá!"))
+    r = responder(
+        session, llm, FakeCalendar(), conversa, TEL, "Ana", agora=AGORA,
+        relogio=_Relogio([0.0, limite]),
+    )
+    assert r.texto == "Olá!"
+
+
+def test_segunda_rodada_pulada_por_falta_de_tempo_depois_de_agendar_confirma(
+    session, conversa, fake_cal
+):
+    _msg(session, conversa, "marca amanhã 19h")
+    llm = _llm_roteirizado(rec("agendamento"), _resp(chamadas=[AGENDAR]), _resp("não chega"))
+    r = responder(
+        session, llm, fake_cal, conversa, TEL, "Ana", agora=AGORA,
+        relogio=_Relogio([0.0, 1.0, 30.0]),
+    )
+    assert len(llm.chamadas) == 2
+    assert (r.texto, r.falhou) == (CONFIRMACAO, False)
+
+
 def test_recuperador_recebe_so_as_ultimas_quatro_anteriores_e_a_atual(session, conversa):
     for letra in "ABCDEF":
         _msg(session, conversa, f"msg-{letra}")

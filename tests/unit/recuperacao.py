@@ -27,11 +27,12 @@ class FakeLLMRecuperador(FakeLLM):
         self.recuperacao = recuperacao
         self.recuperacoes: list[list[dict]] = []
 
-    def conversar(self, mensagens, ferramentas, so_texto=False):
+    def conversar(self, mensagens, ferramentas, so_texto=False, limite_seg=None,
+                  formato_json=False):
         if not ferramentas:
             self.recuperacoes.append(list(mensagens))
             return RespostaLLM(
                 self.recuperacao, [], {"role": "assistant", "content": self.recuperacao},
                 Consumo(),
             )
-        return super().conversar(mensagens, ferramentas, so_texto)
+        return super().conversar(mensagens, ferramentas, so_texto, limite_seg, formato_json)

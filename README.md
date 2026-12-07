@@ -128,7 +128,10 @@ chamadas de IA, em sequência:
 entra na soma de tokens da resposta). Como o conhecimento vai inteiro e sempre no começo do
 prompt dele, o cache do provedor o reaproveita entre mensagens. A árvore publicada vai
 inteira ao recuperador: bases muito grandes (dezenas de milhares de caracteres)
-encarecem cada mensagem. O prazo de 45 s, o limite de 20 respostas por hora e as palavras-chave
+encarecem cada mensagem. O recuperador tem prazo próprio (15 s, sem retentativa na Anthropic) e pede saída JSON
+onde o provedor suporta; cada rodada do agente principal só começa se sobrar o timeout do LLM
+nos 45 s totais (o n8n espera 60 s; na Anthropic a retentativa automática do agente principal
+pode, no pior caso, passar disso). O limite de 20 respostas por hora e as palavras-chave
 de pedido de pessoa continuam valendo (o recuperador conta no prazo). Limites da guarda: só
 números e campos pedidos são conferidos; um nome de rua inventado sem dígitos ou um número que
 coincide com outro legítimo passam. O agendamento só reserva com o nome **exato** do serviço do

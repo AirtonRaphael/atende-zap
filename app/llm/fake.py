@@ -21,6 +21,8 @@ class FakeLLM:
         self.chamadas: list[Mensagens] = []
         self.ferramentas_vistas: list[list[dict[str, Any]]] = []
         self.so_texto_vistos: list[bool] = []
+        self.limites_vistos: list[float | None] = []
+        self.json_vistos: list[bool] = []
 
     def _proximo(self) -> str | RespostaLLM:
         item = self._fila.pop(0) if self._fila else self.padrao
@@ -34,11 +36,18 @@ class FakeLLM:
         return item if isinstance(item, str) else (item.texto or "")
 
     def conversar(
-        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+        self,
+        mensagens: Mensagens,
+        ferramentas: list[dict[str, Any]],
+        so_texto: bool = False,
+        limite_seg: float | None = None,
+        formato_json: bool = False,
     ) -> RespostaLLM:
         self.chamadas.append(list(mensagens))
         self.ferramentas_vistas.append(ferramentas)
         self.so_texto_vistos.append(so_texto)
+        self.limites_vistos.append(limite_seg)
+        self.json_vistos.append(formato_json)
         item = self._proximo()
         if isinstance(item, str):
             return RespostaLLM(item, [], {"role": "assistant", "content": item})
