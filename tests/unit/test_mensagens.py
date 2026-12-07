@@ -19,6 +19,7 @@ from app.services import conversa, servicos
 from app.services.conversa import RESPOSTA_ERRO_LLM
 from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_PEDIDO
 from tests.unit.demo_conhecimento import publicar_demo
+from tests.unit.recuperacao import FakeLLMRecuperador
 
 DUR = {"servico": "Limpeza de pele"}
 
@@ -88,6 +89,28 @@ def test_dois_erros_seguidos_transferem(client, session, com_conhecimento, fake_
     b = client.post("/mensagens", json=_payload("w2", "e aí?")).json()
     assert (b["acao"], b["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
     assert session.get(Conversa, b["conversa_id"]).status == StatusConversa.humano
+
+
+def test_dois_erros_do_recuperador_seguidos_transferem(session, com_conhecimento):
+    llm = FakeLLM([LLMError("off"), LLMError("off")])  # cada erro é do recuperador
+    cal = FakeCalendar()
+    a = conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w1")))
+    assert (a.acao, a.texto) == ("responder", RESPOSTA_ERRO_LLM)
+    b = conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w2", "e aí?")))
+    assert (b.acao, b.texto) == ("transferir", TEXTO_TRANSFERENCIA)
+    assert len(llm.chamadas) == 2  # o agente principal nunca rodou
+
+
+def test_pergunta_sem_resposta_nos_dados_transfere_sem_chamar_o_principal(
+    session, com_conhecimento
+):
+    from tests.unit.recuperacao import rec
+
+    llm = FakeLLM([rec("informacao", suficiente=False)])
+    entrada = MensagemEntrada(**_payload(texto="vocês têm vaga de emprego?"))
+    r = conversa.processar(session, llm, FakeCalendar(), entrada)
+    assert (r.acao, r.texto) == ("transferir", TEXTO_TRANSFERENCIA)
+    assert len(llm.chamadas) == 1
 
 
 def test_consumo_gravado_na_mensagem_do_bot(client, session, com_conhecimento, fake_llm):
@@ -179,13 +202,13 @@ def test_corrida_no_unique_vira_ignorar(session, com_conhecimento, monkeypatch):
     # simula outro worker gravando o mesmo wa_message_id entre a checagem e o flush
     monkeypatch.setattr(conversa, "ja_processada", lambda s, w: False)
     entrada = MensagemEntrada(**_payload())
-    llm = FakeLLM()
+    llm = FakeLLMRecuperador()
     assert conversa.processar(session, llm, FakeCalendar(), entrada).acao == "responder"
     assert conversa.processar(session, llm, FakeCalendar(), entrada).acao == "ignorar"
 
 
 def test_nome_preenchido_depois(session, com_conhecimento):
-    llm, cal = FakeLLM(), FakeCalendar()
+    llm, cal = FakeLLMRecuperador(), FakeCalendar()
     conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w1")))
     conversa.processar(session, llm, cal, MensagemEntrada(**_payload("w2", nome="Ana")))
     cliente = conversa.obter_cliente(session, TEL, None)

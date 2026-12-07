@@ -15,7 +15,6 @@ from app.services import configuracao
 RASCUNHO = "rascunho"
 PUBLICADO = "publicado"
 
-TAMANHO_PEQUENO = 6000  # até aqui o texto completo vai no prompt
 TEXTO_MAX = 30000  # limite do texto livre que o dono cola
 PROFUNDIDADE_MAX = 3
 SEPARADOR = " > "

@@ -315,3 +315,16 @@ def test_gemini_400_de_chave_invalida_e_marcado_sem_repassar_o_texto():
     with pytest.raises(LLMError) as erro:
         llm.responder(MSGS)
     assert str(erro.value) == "gemini: HTTP 400 chave"
+
+
+def test_conversar_sem_ferramentas_nao_envia_tools_nem_tool_choice():
+    vistos = []
+
+    def handler(req):
+        vistos.append(json.loads(req.content))
+        return httpx.Response(200, json={"choices": [{"message": {"role": "assistant",
+                                                                   "content": "{}"}}]})
+
+    llm = GroqLLM("k", "m", client=_client(handler))
+    assert llm.conversar(MSGS, [], so_texto=True).texto == "{}"
+    assert "tools" not in vistos[0] and "tool_choice" not in vistos[0]

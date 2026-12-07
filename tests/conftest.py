@@ -10,8 +10,8 @@ from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_session
 from app.integrations.calendario import FakeCalendar
-from app.llm import FakeLLM
 from app.main import app as fastapi_app
+from tests.unit.recuperacao import FakeLLMRecuperador
 
 
 @pytest.fixture(autouse=True)
@@ -41,7 +41,7 @@ def session(engine):
 
 @pytest.fixture()
 def fake_llm():
-    return FakeLLM(padrao="Abrimos às 18h.")
+    return FakeLLMRecuperador(padrao="Abrimos às 18h.")
 
 
 @pytest.fixture()

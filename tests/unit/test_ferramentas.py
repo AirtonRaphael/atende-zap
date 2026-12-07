@@ -9,8 +9,7 @@ from app.core.config import settings
 from app.integrations.calendario import FakeCalendar
 from app.llm import ChamadaFerramenta
 from app.models import Agendamento, Cliente
-from app.services import conhecimento, servicos
-from app.services.conhecimento import No
+from app.services import servicos
 from app.services.ferramentas import FERRAMENTAS, Contexto, executar
 from tests.unit.horarios import gravar
 
@@ -43,9 +42,7 @@ def _run(ctx, nome, args):
 
 def test_schemas():
     nomes = [f["function"]["name"] for f in FERRAMENTAS]
-    assert nomes == [
-        "consultar_horarios", "agendar", "transferir_para_humano", "consultar_informacoes"
-    ]
+    assert nomes == ["consultar_horarios", "agendar", "transferir_para_humano"]
     ag = FERRAMENTAS[1]["function"]["parameters"]
     assert ag["required"] == ["data_hora", "servico"]
     cons = FERRAMENTAS[0]["function"]["parameters"]
@@ -284,61 +281,6 @@ def test_agendar_persiste_no_caminho_feliz(session, fake_cal):
     _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T20:00"})
     session.expire_all()
     assert len(session.scalars(select(Agendamento)).all()) == 1
-
-
-def _publicar_servicos(session):
-    conhecimento.substituir(session, conhecimento.PUBLICADO, [
-        No("Serviços", "Atendemos com hora marcada.", [
-            No("Limpeza de pele", "R$ 120, dura 1h."),
-            No("Massagem", "R$ 90."),
-        ]),
-        No("Endereço", "Rua A, 1."),
-    ])
-    conhecimento.substituir(session, conhecimento.RASCUNHO, [No("Serviços", "rascunho secreto")])
-
-
-def test_consultar_abre_galho(session, fake_cal):
-    _publicar_servicos(session)
-    r = _run(_ctx(session, fake_cal), "consultar_informacoes", {"caminho": "Serviços"})
-    assert r == {
-        "caminho": "Serviços",
-        "conteudo": "Atendemos com hora marcada.",
-        "subtopicos": ["Serviços > Limpeza de pele", "Serviços > Massagem"],
-    }
-    r = _run(
-        _ctx(session, fake_cal), "consultar_informacoes", {"caminho": "Serviços > Massagem"}
-    )
-    assert r["conteudo"] == "R$ 90." and r["subtopicos"] == []
-
-
-def test_consultar_ignora_acento_e_caixa(session, fake_cal):
-    _publicar_servicos(session)
-    r = _run(
-        _ctx(session, fake_cal), "consultar_informacoes", {"caminho": "servicos > LIMPEZA de pele"}
-    )
-    assert r["conteudo"] == "R$ 120, dura 1h."
-    assert r["caminho"] == "Serviços > Limpeza de pele"
-
-
-def test_consultar_caminho_inexistente(session, fake_cal):
-    _publicar_servicos(session)
-    r = _run(_ctx(session, fake_cal), "consultar_informacoes", {"caminho": "Serviços > Limpeza"})
-    assert r["erro"] == "Assunto não encontrado"
-    assert "Serviços > Limpeza de pele" in r["caminhos_proximos"]
-    assert len(r["caminhos_proximos"]) <= 5
-    r = _run(_ctx(session, fake_cal), "consultar_informacoes", {"caminho": "xyzzy"})
-    assert r["erro"] == "Assunto não encontrado" and r["caminhos_proximos"] == []
-
-
-def test_consultar_le_so_o_publicado(session, fake_cal):
-    _publicar_servicos(session)
-    r = _run(_ctx(session, fake_cal), "consultar_informacoes", {"caminho": "Serviços"})
-    assert "secreto" not in json.dumps(r)
-
-
-def test_consultar_sem_caminho_devolve_erro(session, fake_cal):
-    r = _run(_ctx(session, fake_cal), "consultar_informacoes", {})
-    assert "erro" in r
 
 
 def test_consultar_hoje_depois_de_fechar_diz_dia_encerrado(session, fake_cal):

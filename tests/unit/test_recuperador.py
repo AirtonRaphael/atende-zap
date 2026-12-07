@@ -1,0 +1,132 @@
+import json
+
+import pytest
+
+from app.llm import Consumo, FakeLLM, LLMError, RespostaLLM
+from app.services import conhecimento, fatos, recuperador, servicos
+from app.services.conhecimento import PUBLICADO, RASCUNHO, No
+from app.services.recuperador import SaidaInvalida, carregar_base, recuperar
+from tests.unit.demo_conhecimento import publicar_demo
+from tests.unit.horarios import gravar
+from tests.unit.recuperacao import rec
+
+
+@pytest.fixture()
+def base(session):
+    gravar(session, abre="18:00", fecha="21:00")
+    servicos.salvar_lista(session, [
+        {"nome": "Limpeza de pele", "preco": "120", "duracao_min": "60"},
+    ])
+    fatos.salvar(
+        session, {"endereco": "Rua das Acácias, 120, sala 3", "telefone": "(11) 4000-1234"}
+    )
+    publicar_demo(session)
+    return carregar_base(session)
+
+
+def _resp(texto, consumo=None):
+    consumo = consumo or Consumo()
+    return RespostaLLM(texto, [], {"role": "assistant", "content": texto}, consumo)
+
+
+def _recuperar(base, saida, atual="onde fica?", contexto=()):
+    llm = FakeLLM([saida])
+    return llm, recuperar(llm, base, list(contexto), atual)
+
+
+def test_base_junta_formulario_servicos_horario_e_so_a_arvore_publicada(session):
+    conhecimento.substituir(session, RASCUNHO, [No("Rascunho", "segredo do rascunho")])
+    conhecimento.substituir(session, PUBLICADO, [No("Entrega", "Entregamos em até 5 km.")])
+    b = carregar_base(session)
+    assert "Dados confirmados do negócio" in b.dados and "Serviços" in b.dados
+    assert "Horário de funcionamento" in b.dados
+    assert "Entregamos em até 5 km." in b.completo and "Entregamos" not in b.dados
+    assert "segredo" not in b.completo
+    assert b.completo.startswith(b.dados)
+
+
+def test_prompt_tem_o_conhecimento_primeiro_e_a_pergunta_por_ultimo(base):
+    llm, _ = _recuperar(base, rec("saudacao"), "oi, tudo bem?", [("Cliente", "olá")])
+    msgs = llm.chamadas[0]
+    assert llm.ferramentas_vistas[0] == [] and llm.so_texto_vistos[0] is True
+    assert msgs[0]["role"] == "system"
+    assert msgs[0]["content"].startswith("Conhecimento do negócio")
+    assert base.completo in msgs[0]["content"]
+    assert msgs[0]["content"].index(base.completo) < msgs[0]["content"].index("JSON")
+    assert msgs[-1]["role"] == "user"
+    assert msgs[-1]["content"].rstrip().endswith("oi, tudo bem?")
+    assert "Cliente: olá" in msgs[-1]["content"]
+    assert len(msgs) == 2
+    # tudo o que varia fica na última mensagem: o bloco de sistema é estável
+    llm2, _ = _recuperar(base, rec("saudacao"), "outra pergunta", [])
+    assert llm2.chamadas[0][0] == msgs[0]
+
+
+def test_trecho_literal_e_aceito_pelo_texto_do_conhecimento(base):
+    saida = rec("informacao", trechos=["entregamos em ate 5 KM.  taxa de r$ 6,00."])
+    _, r = _recuperar(base, saida)
+    assert r.trechos == ("Entregamos em até 5 km. Taxa de R$ 6,00.",)  # texto canônico da base
+    assert r.intencao == "informacao" and r.suficiente is True
+
+
+def test_trecho_inventado_ou_curto_e_descartado(base):
+    saida = rec("informacao", trechos=["Rua das Flores, 123", "ab", "", "  "], suficiente=True)
+    _, r = _recuperar(base, saida)
+    assert r.trechos == () and r.transferir is True
+
+
+def test_campos_filtrados_as_chaves_conhecidas(base):
+    _, r = _recuperar(base, rec("informacao", campos=["endereco", "Telefone", "senha", 7]))
+    assert r.campos == ("endereco", "telefone")
+    assert r.transferir is False
+
+
+def test_campo_nao_cadastrado_torna_insuficiente(base):
+    _, r = _recuperar(base, rec("informacao", campos=["endereco", "site"], suficiente=True))
+    assert r.suficiente is False and r.transferir is True
+
+
+def test_decisao_de_transferir_e_do_codigo():
+    def r(intencao, suficiente=True, campos=(), trechos=()):
+        return recuperador.Recuperacao(intencao, tuple(campos), tuple(trechos), suficiente,
+                                       Consumo())
+
+    assert r("humano").transferir and r("fora_do_contexto").transferir
+    assert r("informacao", False, ["endereco"]).transferir
+    assert r("informacao", True).transferir  # sem trechos nem campos
+    assert not r("informacao", True, ["endereco"]).transferir
+    assert not r("informacao", True, trechos=["x"]).transferir
+    assert not r("agendamento", False).transferir and not r("saudacao", False).transferir
+
+
+def test_consumo_vem_da_resposta(base):
+    llm = FakeLLM([_resp(rec("saudacao"), Consumo(300, 20, 100))])
+    assert recuperar(llm, base, [], "oi").consumo == Consumo(300, 20, 100)
+
+
+def test_json_cercado_por_crases_funciona(base):
+    _, r = _recuperar(base, "```json\n" + rec("saudacao") + "\n```")
+    assert r.intencao == "saudacao"
+
+
+@pytest.mark.parametrize("bruto", [
+    "isso não é json", "[]", '{"intencao": "xis", "campos": [], "trechos": [], "suficiente": true}',
+    '{"intencao": "informacao", "campos": "endereco", "trechos": [], "suficiente": true}',
+    '{"intencao": "informacao", "campos": [], "trechos": []}',
+    '{"intencao": "informacao", "campos": [], "trechos": [], "suficiente": "sim"}',
+])
+def test_saida_invalida_levanta_com_o_consumo(base, bruto):
+    llm = FakeLLM([_resp(bruto, Consumo(7, 3, 0))])
+    with pytest.raises(SaidaInvalida) as e:
+        recuperar(llm, base, [], "oi")
+    assert e.value.consumo == Consumo(7, 3, 0)
+    assert bruto not in str(e.value)  # nada do texto vai em mensagens
+
+
+def test_erro_do_llm_sobe(base):
+    with pytest.raises(LLMError):
+        recuperar(FakeLLM([LLMError("timeout")]), base, [], "oi")
+
+
+def test_json_dump_nao_depende_do_texto_do_modelo():
+    assert json.loads(rec("saudacao"))["intencao"] == "saudacao"

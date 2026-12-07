@@ -145,9 +145,11 @@ class OpenAICompativelLLM:
         self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
     ) -> RespostaLLM:
         def montar() -> dict:
-            payload = {**self._payload(mensagens), "tools": ferramentas}
-            if so_texto:
-                payload["tool_choice"] = "none"
+            payload = self._payload(mensagens)
+            if ferramentas:  # lista vazia é recusada por alguns provedores
+                payload = {**payload, "tools": ferramentas}
+                if so_texto:
+                    payload["tool_choice"] = "none"
             return payload
 
         dados = self._enviar(montar)
