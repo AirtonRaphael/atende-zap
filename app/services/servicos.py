@@ -38,6 +38,8 @@ def _preco(valor: object) -> Decimal | None:
         return None
     if isinstance(valor, Decimal):
         achado = valor
+        if not achado.is_finite():
+            raise ValueError
     else:
         texto = str(valor).strip().removeprefix("R$").strip()
         if not texto:
@@ -50,9 +52,12 @@ def _preco(valor: object) -> Decimal | None:
             achado = Decimal(texto)
         except InvalidOperation:
             raise ValueError from None
-    if achado < 0 or achado >= PRECO_MAX:
-        raise ValueError
-    return achado.quantize(Decimal("0.01"))
+    try:
+        if achado < 0 or achado >= PRECO_MAX:
+            raise ValueError
+        return achado.quantize(Decimal("0.01"))
+    except InvalidOperation:  # valor estranho (NaN, expoente enorme)
+        raise ValueError from None
 
 
 def _duracao(valor: object) -> int:
@@ -128,9 +133,16 @@ def descrever(lista: list[Servico]) -> str:
     return "\n".join(linhas)
 
 
+def _palavras_inteiras(alvo: str, nome: str) -> bool:
+    """O pedido aparece no nome do catálogo como palavra(s) inteira(s)."""
+    return re.search(rf"(?<!\w){re.escape(alvo)}(?!\w)", nome) is not None
+
+
 def buscar(session: Session, nome: str) -> Servico | None:
-    """Serviço ativo pelo nome: igualdade (sem acento/caixa), depois "contém", depois parecido
-    (corte 0,8). Mais de um candidato = ambíguo = None."""
+    """Serviço ativo pelo nome: igualdade (sem acento/caixa), depois o pedido como parte
+    (palavras inteiras) do nome do catálogo, depois parecido (corte 0,8). Mais de um candidato
+    = ambíguo = None. O nome do catálogo dentro do pedido ("Depilação completa" para
+    "Depilação") NÃO vale: seria outro serviço, com outra duração."""
     alvo = normalizar(" ".join((nome or "").split()))
     if not alvo:
         return None
@@ -138,10 +150,7 @@ def buscar(session: Session, nome: str) -> Servico | None:
     if alvo in por_nome:
         return por_nome[alvo]
     if len(alvo) >= TAMANHO_MIN_PARTE:
-        contem = [
-            s for n, s in por_nome.items()
-            if alvo in n or (len(n) >= TAMANHO_MIN_PARTE and n in alvo)
-        ]
+        contem = [s for n, s in por_nome.items() if _palavras_inteiras(alvo, n)]
         if contem:
             return contem[0] if len(contem) == 1 else None
     parecidos = difflib.get_close_matches(alvo, list(por_nome), n=2, cutoff=CORTE_PARECIDO)
@@ -155,9 +164,7 @@ def sugestoes(session: Session, nome: str) -> list[str]:
         return []
     por_nome = {normalizar(s.nome): s.nome for s in listar(session)}
     achados = [
-        n for n in por_nome
-        if len(alvo) >= TAMANHO_MIN_PARTE
-        and (alvo in n or (len(n) >= TAMANHO_MIN_PARTE and n in alvo))
+        n for n in por_nome if len(alvo) >= TAMANHO_MIN_PARTE and _palavras_inteiras(alvo, n)
     ]
     for n in difflib.get_close_matches(
         alvo, list(por_nome), n=SUGESTOES_MAX, cutoff=CORTE_SUGESTAO

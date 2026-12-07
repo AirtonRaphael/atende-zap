@@ -28,23 +28,25 @@ class Campo:
     multilinha: bool
     maximo: int
     link: bool = False
+    secao: str = "politicas"  # "contato" (endereço e contato) ou "politicas"
 
 
 CAMPOS: tuple[Campo, ...] = (
     Campo("endereco", "Endereço completo", "Endereço",
           "Rua, número, bairro, cidade e sala/andar. Ex.: Rua das Acácias, 120, sala 3, Centro.",
-          True, 300),
+          True, 300, secao="contato"),
     Campo("referencia", "Ponto de referência / como chegar", "Ponto de referência",
           "Ajuda o cliente a achar o local. Ex.: em frente à farmácia, ao lado do banco.",
-          True, 300),
+          True, 300, secao="contato"),
     Campo("mapa", "Link do mapa", "Link do mapa",
-          "Link do Google Maps ou similar, começando com https://.", False, 300, link=True),
+          "Link do Google Maps ou similar, começando com https://.", False, 300, link=True,
+          secao="contato"),
     Campo("telefone", "Telefone / WhatsApp para contato", "Telefone/WhatsApp",
           "Número que o cliente pode usar para falar com o negócio. Ex.: (11) 4000-1234.",
-          False, 60),
-    Campo("instagram", "Instagram", "Instagram", "Ex.: @meunegocio.", False, 100),
+          False, 60, secao="contato"),
+    Campo("instagram", "Instagram", "Instagram", "Ex.: @meunegocio.", False, 100, secao="contato"),
     Campo("site", "Site", "Site", "Endereço do site, começando com https://.", False, 200,
-          link=True),
+          link=True, secao="contato"),
     Campo("pagamento", "Formas de pagamento", "Formas de pagamento",
           "Ex.: Pix, dinheiro, cartão de crédito em até 3x.", True, 300),
     Campo("cancelamento", "Cancelamento e remarcação", "Cancelamento e remarcação",

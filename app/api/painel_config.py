@@ -196,7 +196,8 @@ def _campos_fatos(session: Session, form: dict[str, str]) -> list[dict]:
     return [
         {
             "chave": c.chave, "rotulo": c.rotulo, "ajuda": c.ajuda, "multilinha": c.multilinha,
-            "maximo": c.maximo, "valor": form.get(f"fato_{c.chave}", salvos[c.chave]),
+            "maximo": c.maximo, "secao": c.secao,
+            "valor": form.get(f"fato_{c.chave}", salvos[c.chave]),
         }
         for c in fatos.CAMPOS
     ]

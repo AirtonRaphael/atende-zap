@@ -61,13 +61,16 @@ def test_schemas():
 
 def test_consultar_horarios(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
-    assert r == {"data": "2026-12-10", "livres": ["18:00", "19:00", "20:00"]}
+    assert r == {
+        "data": "2026-12-10", "servico": "Limpeza de pele", "duracao_min": 60,
+        "livres": ["18:00", "19:00", "20:00"],
+    }
 
 
 def test_consultar_domingo_fechado_explica_o_motivo(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-13"})
     assert r == {
-        "data": "2026-12-13",
+        "data": "2026-12-13", "servico": "Limpeza de pele", "duracao_min": 60,
         "livres": [],
         "motivo": "dia fechado",
         "dias_abertos": ["segunda", "terça", "quarta", "quinta", "sexta", "sábado"],
@@ -85,7 +88,10 @@ def test_consultar_dia_lotado(session, fake_cal):
     for h in (18, 19, 20):
         _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": f"2026-12-10T{h}:00"})
     r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
-    assert r == {"data": "2026-12-10", "livres": [], "motivo": "sem vagas"}
+    assert r == {
+        "data": "2026-12-10", "servico": "Limpeza de pele", "duracao_min": 60, "livres": [],
+        "motivo": "sem vagas",
+    }
 
 
 def test_servico_obrigatorio_e_do_catalogo(session, fake_cal):
@@ -112,10 +118,45 @@ def test_servico_nao_encontrado_lista_os_nomes_sem_quebrar(session, fake_cal):
     assert fake_cal.eventos == []
 
 
-def test_servico_parecido_traz_sugestoes(session, fake_cal):
+def test_servico_parcial_ecoa_o_nome_e_a_duracao_do_catalogo(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_horarios",
              {"data": "2026-12-10", "servico": "Combo"})
-    assert "livres" in r  # "Combo" só pode ser o "Combo longo"
+    assert (r["servico"], r["duracao_min"]) == ("Combo longo", 120)
+    r = _run(_ctx(session, fake_cal), "agendar",
+             {"data_hora": "2026-12-10T18:00", "servico": "combo"})
+    assert (r["servico"], r["duracao_min"]) == ("Combo longo", 120)
+
+
+def test_pedido_maior_que_o_nome_do_catalogo_nao_e_o_servico_curto(session, fake_cal):
+    servicos.salvar_lista(session, [{"nome": "Depilação", "duracao_min": "30"}])
+    esperado = {"erro": "Serviço não encontrado", "servicos": ["Depilação"]}
+    r = _run(_ctx(session, fake_cal), "consultar_horarios",
+             {"data": "2026-12-10", "servico": "Depilação completa"})
+    assert r == esperado
+    r = _run(_ctx(session, fake_cal), "agendar",
+             {"data_hora": "2026-12-10T18:00", "servico": "Depilação completa"})
+    assert r == esperado and fake_cal.eventos == []
+
+
+def test_servico_ambiguo_e_nao_encontrado(session, fake_cal):
+    servicos.salvar_lista(session, [
+        {"nome": "Massagem relaxante", "duracao_min": "60"},
+        {"nome": "Massagem modeladora", "duracao_min": "45"},
+    ])
+    r = _run(_ctx(session, fake_cal), "agendar",
+             {"data_hora": "2026-12-10T18:00", "servico": "massagem"})
+    assert r["erro"] == "Serviço não encontrado"
+    assert set(r["servicos"]) == {"Massagem relaxante", "Massagem modeladora"}
+
+
+def test_evento_leva_o_nome_do_servico(session, fake_cal):
+    _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    ev = fake_cal.eventos[0]
+    assert ev.titulo == "Reserva: Ana - Limpeza de pele"
+    assert "Serviço: Limpeza de pele" in ev.descricao
+
+
+def test_servico_parecido_traz_sugestoes(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_horarios",
              {"data": "2026-12-10", "servico": "Limpesa"})
     assert r["erro"] == "Serviço não encontrado" and "Limpeza de pele" in r["servicos"]
@@ -155,7 +196,10 @@ def test_duracao_min_enviada_pelo_modelo_e_ignorada(session, fake_cal):
 def test_agendar_cria_evento_e_confirma(session, fake_cal):
     ctx = _ctx(session, fake_cal)
     r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00", "nome": "Ana"})
-    assert r == {"ok": True, "inicio": "10/12/2026 às 19:00"}
+    assert r == {
+        "ok": True, "inicio": "10/12/2026 às 19:00", "servico": "Limpeza de pele",
+        "duracao_min": 60,
+    }
     assert len(fake_cal.eventos) == 1
     assert ctx.agendado == datetime(2026, 12, 10, 19, 0, tzinfo=FUSO)
 
@@ -293,7 +337,10 @@ def test_consultar_sem_caminho_devolve_erro(session, fake_cal):
 def test_consultar_hoje_depois_de_fechar_diz_dia_encerrado(session, fake_cal):
     tarde = datetime(2026, 12, 9, 22, 0, tzinfo=FUSO)  # quarta, depois das 21h
     r = _run(_ctx(session, fake_cal, tarde), "consultar_horarios", {**DUR, "data": "2026-12-09"})
-    assert r == {"data": "2026-12-09", "livres": [], "motivo": "dia encerrado"}
+    assert r == {
+        "data": "2026-12-09", "servico": "Limpeza de pele", "duracao_min": 60, "livres": [],
+        "motivo": "dia encerrado",
+    }
 
 
 def test_consultar_hoje_com_vagas_restantes_nao_e_encerrado(session, fake_cal):
@@ -323,8 +370,14 @@ def test_agendar_duas_vezes_mesmo_cliente_e_idempotente(session, fake_cal):
     args = {**DUR, "data_hora": "2026-12-10T19:00", "nome": "Ana"}
     primeiro = _run(ctx, "agendar", args)
     segundo = _run(ctx, "agendar", {**args, "nome": "Ana Souza"})
-    assert primeiro == {"ok": True, "inicio": "10/12/2026 às 19:00"}
-    assert segundo == {"ok": True, "ja_agendado": True, "inicio": "10/12/2026 às 19:00"}
+    assert primeiro == {
+        "ok": True, "inicio": "10/12/2026 às 19:00", "servico": "Limpeza de pele",
+        "duracao_min": 60,
+    }
+    assert segundo == {
+        "ok": True, "ja_agendado": True, "inicio": "10/12/2026 às 19:00",
+        "servico": "Limpeza de pele", "duracao_min": 60,
+    }
     assert len(fake_cal.eventos) == 1
     assert len(session.scalars(select(Agendamento)).all()) == 1
 

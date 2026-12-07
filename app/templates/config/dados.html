@@ -6,7 +6,7 @@
   <h2>Endereço e contato</h2>
   <p class="nota">Onde o negócio fica e como falar com ele. O bot copia estes dados exatamente como estão escritos.<br>
     <b>Onde:</b> aqui mesmo. Deixe em branco o que não se aplica. O botão "Salvar dados", ao final de "Pagamento e políticas", grava as duas seções.</p>
-  {% for c in fatos_campos[:6] %}
+  {% for c in fatos_campos if c.secao == 'contato' %}
   <label>{{ c.rotulo }}
     {% if c.multilinha %}<textarea name="fato_{{ c.chave }}" rows="2" maxlength="{{ c.maximo }}">{{ c.valor }}</textarea>
     {% else %}<input name="fato_{{ c.chave }}" value="{{ c.valor }}" maxlength="{{ c.maximo }}">{% endif %}
@@ -16,7 +16,7 @@
   <h2>Pagamento e políticas</h2>
   <p class="nota">Como o cliente paga e as regras do negócio.<br>
     <b>Onde:</b> aqui mesmo. Escreva do jeito que o bot deve responder ao cliente.</p>
-  {% for c in fatos_campos[6:] %}
+  {% for c in fatos_campos if c.secao == 'politicas' %}
   <label>{{ c.rotulo }}
     {% if c.multilinha %}<textarea name="fato_{{ c.chave }}" rows="2" maxlength="{{ c.maximo }}">{{ c.valor }}</textarea>
     {% else %}<input name="fato_{{ c.chave }}" value="{{ c.valor }}" maxlength="{{ c.maximo }}">{% endif %}

@@ -61,6 +61,7 @@ def agendar(
     nome: str | None = None,
     duracao_min: int | None = None,
     agora: datetime | None = None,
+    servico: str | None = None,
 ) -> tuple[Agendamento, Cliente]:
     if inicio.tzinfo is None:
         raise HorarioInvalido("Informe o horário com fuso (ex.: 2026-12-10T19:00:00-03:00)")
@@ -90,10 +91,14 @@ def agendar(
     cliente = obter_cliente(session, telefone, nome)
     quem = cliente.nome or telefone
     evento_id = calendario.criar_evento(
-        titulo=f"Reserva: {quem}",
+        titulo=f"Reserva: {quem}" + (f" - {servico}" if servico else ""),
         inicio=inicio,
         fim=fim,
-        descricao=f"Agendado pelo WhatsApp.\nCliente: {quem}\nTelefone: {telefone}",
+        descricao=(
+            "Agendado pelo WhatsApp.\n"
+            + (f"Serviço: {servico}\n" if servico else "")
+            + f"Cliente: {quem}\nTelefone: {telefone}"
+        ),
     )
     agendamento = Agendamento(
         cliente_id=cliente.id,

@@ -98,3 +98,11 @@ def test_descrever_vazio_e_estavel():
     texto = fatos.descrever(v)
     assert texto == fatos.descrever(dict(v))
     assert texto.count("(não cadastrado)") == len(CAMPOS)
+
+
+def test_campos_tem_secao():
+    secoes = {c.chave: c.secao for c in CAMPOS}
+    assert [k for k, v in secoes.items() if v == "contato"] == [
+        "endereco", "referencia", "mapa", "telefone", "instagram", "site"
+    ]
+    assert {v for v in secoes.values()} == {"contato", "politicas"}

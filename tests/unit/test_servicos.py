@@ -124,10 +124,25 @@ def test_buscar_igualdade_sem_acento_e_caixa(session):
     assert servicos.buscar(session, "  Limpeza de pele ").nome == "Limpeza de pele"
 
 
-def test_buscar_contem_unico(session):
+def test_buscar_palavra_inteira_do_nome_unica(session):
     _salvar(session, _item("Depilação completa"), _item("Limpeza de pele"))
     assert servicos.buscar(session, "limpeza").nome == "Limpeza de pele"
-    assert servicos.buscar(session, "Limpeza de pele facial").nome == "Limpeza de pele"
+    assert servicos.buscar(session, "pele").nome == "Limpeza de pele"
+    assert servicos.buscar(session, "depilacao").nome == "Depilação completa"
+
+
+def test_buscar_nome_do_catalogo_dentro_do_pedido_nao_vale(session):
+    _salvar(session, _item("Depilação", "50", "30"), _item("Corte", "40", "30"),
+            _item("Unha", "30", "30"))
+    for pedido in ("Depilação completa", "corte e barba", "unhas em gel",
+                   "Limpeza de pele facial"):
+        assert servicos.buscar(session, pedido) is None, pedido
+
+
+def test_buscar_pedaco_de_palavra_nao_vale(session):
+    _salvar(session, _item("Limpeza de pele"))
+    assert servicos.buscar(session, "lim") is None
+    assert servicos.buscar(session, "pel") is None
 
 
 def test_buscar_aproximado(session):
@@ -147,6 +162,18 @@ def test_buscar_ambiguo_ou_inexistente(session):
 def test_buscar_ignora_inativos(session):
     _salvar(session, _item("Antigo", ativo=False))
     assert servicos.buscar(session, "Antigo") is None
+
+
+def test_sugestoes_sem_o_sentido_inverso_enganoso(session):
+    _salvar(session, _item("Depilação"), _item("Corte"))
+    assert servicos.sugestoes(session, "Depilação completa")[:1] == ["Depilação"]  # só sugere
+    assert servicos.buscar(session, "Depilação completa") is None
+
+
+def test_preco_decimal_estranho_vira_erro_de_validacao(session):
+    for estranho in (Decimal("NaN"), Decimal("sNaN"), Decimal("Infinity")):
+        with pytest.raises(ServicosInvalidos, match="preço inválido"):
+            _salvar(session, _item("A", estranho))
 
 
 def test_sugestoes(session):

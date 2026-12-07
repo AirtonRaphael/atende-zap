@@ -138,9 +138,13 @@ def _consultar(ctx: Contexto, args: dict) -> dict:
         dia = date.fromisoformat(_texto(args, "data"))
     except ValueError:
         raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
-    duracao = _servico(ctx, args).duracao_min
+    servico = _servico(ctx, args)
+    duracao = servico.duracao_min
     livres = horarios_livres(ctx.session, ctx.calendario, dia, duracao, agora=ctx.agora)
-    resposta: dict = {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
+    resposta: dict = {
+        "data": dia.isoformat(), "servico": servico.nome, "duracao_min": duracao,
+        "livres": [h.strftime("%H:%M") for h in livres],
+    }
     if not livres:
         # sem isto o modelo vê só "[]" e diz "verifiquei e não há horários" até para dia fechado
         motivo = motivo_sem_horarios(
@@ -158,20 +162,27 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
         inicio = datetime.strptime(_texto(args, "data_hora"), "%Y-%m-%dT%H:%M")
     except ValueError:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
-    duracao = _servico(ctx, args).duracao_min
+    servico = _servico(ctx, args)
+    duracao = servico.duracao_min
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
     existente = agenda_proprio(ctx.session, ctx.telefone, inicio)
     if existente is not None:  # o modelo repetiu o pedido: confirma a reserva que já existe
         ctx.agendado = inicio
-        return {"ok": True, "ja_agendado": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
+        return {
+            "ok": True, "ja_agendado": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M"),
+            "servico": servico.nome, "duracao_min": duracao,
+        }
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
     agendar(
         ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, duracao_min=duracao,
-        agora=ctx.agora,
+        servico=servico.nome, agora=ctx.agora,
     )
     ctx.agendado = inicio
-    return {"ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
+    return {
+        "ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M"), "servico": servico.nome,
+        "duracao_min": duracao,
+    }
 
 
 def _transferir(ctx: Contexto, args: dict) -> dict:
