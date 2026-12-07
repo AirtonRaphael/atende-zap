@@ -32,25 +32,13 @@
 {% endmacro %}
 
 {% block aba %}
-<form method="post" action="/painel/configuracoes/informacoes/horario" class="cartao horario" autocomplete="off">
-  <h2>Horário de funcionamento</h2>
-  <p class="nota">Dias e horários em que o negócio atende. O bot informa este horário aos clientes e a agenda só oferece horários dentro dele. Vale assim que você salvar, sem precisar publicar. A duração e o preço de cada serviço vão no texto livre (ex.: "Limpeza de pele: R$ 120, 60 min").<br>
-    <b>Onde:</b> aqui mesmo. Desmarque "Aberto" nos dias em que não atende.</p>
-  {% for l in horario_linhas %}
-  <div class="dia-horario">
-    <label class="aberto"><b>{{ l.nome }}</b> <input type="checkbox" name="aberto_{{ l.i }}" value="1"{% if l.aberto %} checked{% endif %}> Aberto</label>
-    <label>Abre <input type="time" name="abre_{{ l.i }}" value="{{ l.abre }}"></label>
-    <label>Fecha <input type="time" name="fecha_{{ l.i }}" value="{{ l.fecha }}"></label>
-  </div>
-  {% endfor %}
-  <button type="submit">Salvar horário</button>
-</form>
-
 <section class="cartao">
   <h2>Informações do negócio</h2>
+  <p class="nota">O texto livre e a árvore <b>complementam</b> os dados da aba <a href="/painel/configuracoes/dados">Dados do negócio</a> (endereço, contato, pagamento, políticas, horário e serviços com preço e duração). Se algo divergir, valem os Dados do negócio. Use este texto para o resto: dúvidas frequentes, preparo, cuidados e explicações.<br>
+    <b>Onde:</b> aqui mesmo, no campo abaixo.</p>
   <form method="post" action="/painel/configuracoes/informacoes" class="texto-livre">
     <label for="informacoes-texto">Texto livre</label>
-    <textarea id="informacoes-texto" name="informacoes_texto" rows="14" maxlength="{{ texto_max }}" placeholder="Cole aqui tudo o que o atendente virtual precisa saber: serviços, preços, horários, endereço, formas de pagamento, regras de cancelamento...">{{ form.informacoes_texto if 'informacoes_texto' in form else cfg.informacoes_texto }}</textarea>
+    <textarea id="informacoes-texto" name="informacoes_texto" rows="14" maxlength="{{ texto_max }}" placeholder="Cole aqui o que o atendente virtual precisa saber além dos Dados do negócio: dúvidas frequentes, preparo, cuidados depois do serviço, explicações...">{{ form.informacoes_texto if 'informacoes_texto' in form else cfg.informacoes_texto }}</textarea>
     <small>Escreva do seu jeito, em até {{ texto_max }} caracteres.<br>
       <b>Salvar texto</b> só guarda o que você escreveu. <b>Organizar</b> pede à IA para montar a
       árvore de tópicos a partir do texto e gera um <b>rascunho</b>: o atendente virtual só usa

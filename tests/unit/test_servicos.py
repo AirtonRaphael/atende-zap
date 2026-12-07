@@ -43,7 +43,7 @@ def test_inativos_so_com_flag(session):
 @pytest.mark.parametrize(
     "texto,esperado",
     [("120", "120.00"), ("120,5", "120.50"), ("R$ 1.200,50", "1200.50"), ("0", "0.00"),
-     ("99.90", "99.90"), (" 80 ", "80.00")],
+     ("99.90", "99.90"), ("1.200", "1200.00"), ("12.345,60", "12345.60"), (" 80 ", "80.00")],
 )
 def test_preco_aceita_formatos_brasileiros(session, texto, esperado):
     _salvar(session, _item("A", texto))

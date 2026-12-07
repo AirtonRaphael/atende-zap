@@ -10,8 +10,10 @@ from app.services.configuracao import Alteracao, atualizar, llm_chave, obter, to
 
 AUTH = ("admin", "segredo-teste")
 URL = "/painel/configuracoes"
-NEG, INFO, APR, WA, IA = (f"{URL}/{a}" for a in ("negocio", "informacoes", "aprendizados",
-                                                  "whatsapp", "ia"))
+NEG, DADOS, INFO, APR, WA, IA = (
+    f"{URL}/{a}"
+    for a in ("negocio", "dados", "informacoes", "aprendizados", "whatsapp", "ia")
+)
 
 
 @pytest.fixture(autouse=True)
@@ -135,12 +137,13 @@ def test_aba_invalida_da_404(client):
     assert client.get(URL + "/foo", auth=AUTH).status_code == 404
     assert client.post(URL + "/foo", data={}, auth=AUTH).status_code == 404
     assert client.post(APR, data={}, auth=AUTH).status_code == 404
+    assert client.post(DADOS, data={}, auth=AUTH).status_code == 404  # só as rotas de seção
 
 
-@pytest.mark.parametrize("rota", [NEG, INFO, APR, WA, IA])
+@pytest.mark.parametrize("rota", [NEG, DADOS, INFO, APR, WA, IA])
 def test_abas_renderizam_com_menu_e_barra(client, rota):
     html = client.get(rota, auth=AUTH).text
-    for aba in ("negocio", "informacoes", "aprendizados", "whatsapp", "ia"):
+    for aba in ("negocio", "dados", "informacoes", "aprendizados", "whatsapp", "ia"):
         assert f'href="/painel/configuracoes/{aba}"' in html
     assert 'aria-current="page"' in html
     assert 'href="/painel"' in html  # barra lateral: Conversas

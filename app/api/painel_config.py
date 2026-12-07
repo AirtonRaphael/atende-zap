@@ -1,4 +1,5 @@
-"""Configurações do painel, em abas: Negócio, Informações, Aprendizados, WhatsApp e IA."""
+"""Configurações do painel, em abas: Negócio, Dados do negócio, Informações, Aprendizados,
+WhatsApp e IA."""
 import re
 from datetime import UTC, datetime
 from typing import Annotated
@@ -23,7 +24,15 @@ from app.core.cripto import ChaveAusente
 from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM, IaNaoConfiguradaError, LLMError, Provedor
 from app.models import Mensagem
-from app.services import aprendizado, configuracao, conhecimento, horario, organizador
+from app.services import (
+    aprendizado,
+    configuracao,
+    conhecimento,
+    fatos,
+    horario,
+    organizador,
+    servicos,
+)
 from app.services.conhecimento import PUBLICADO, RASCUNHO, TEXTO_MAX, SemRascunho
 from app.services.organizador import OrganizacaoInvalida
 
@@ -35,6 +44,7 @@ router = APIRouter(
 
 ABAS = (
     ("negocio", "Negócio"),
+    ("dados", "Dados do negócio"),
     ("informacoes", "Informações"),
     ("aprendizados", "Aprendizados"),
     ("whatsapp", "WhatsApp"),
@@ -48,6 +58,8 @@ _AVISOS = {
     "aprovado": "Aprendizado aprovado: o atendente virtual já pode usá-lo.",
     "descartado": "Aprendizado descartado.",
     "horario_salvo": "Horário de funcionamento salvo. O bot e a agenda já usam o novo horário.",
+    "fatos_salvos": "Dados salvos. O bot já usa estes dados.",
+    "servicos_salvos": "Serviços salvos. O bot e a agenda já usam esta lista.",
     "no_salvo": "Tópico salvo no rascunho. Publique para o atendente virtual usar.",
 }
 # campos de cada aba (o POST grava só os da própria aba)
@@ -174,6 +186,48 @@ def _linhas_horario(session: Session, form: dict[str, str]) -> list[dict]:
     return linhas
 
 
+LINHAS_NOVAS = 3  # linhas vazias para cadastrar serviços novos
+_LINHAS_MAX = servicos.MAXIMO + LINHAS_NOVAS
+
+
+def _campos_fatos(session: Session, form: dict[str, str]) -> list[dict]:
+    """Campos do formulário de dados: o que o dono digitou (se houve erro) ou o salvo."""
+    salvos = fatos.obter(session)
+    return [
+        {
+            "chave": c.chave, "rotulo": c.rotulo, "ajuda": c.ajuda, "multilinha": c.multilinha,
+            "maximo": c.maximo, "valor": form.get(f"fato_{c.chave}", salvos[c.chave]),
+        }
+        for c in fatos.CAMPOS
+    ]
+
+
+def _linhas_servicos(session: Session, form: dict[str, str]) -> list[dict]:
+    """Linhas da tabela de serviços: a tentativa rejeitada (se houve) ou o catálogo + vazias."""
+    if "s_nome_0" in form:
+        total = next((i for i in range(_LINHAS_MAX) if f"s_nome_{i}" not in form), _LINHAS_MAX)
+        return [
+            {
+                "i": i, "nome": form[f"s_nome_{i}"], "preco": form.get(f"s_preco_{i}", ""),
+                "duracao": form.get(f"s_duracao_{i}", ""), "desc": form.get(f"s_desc_{i}", ""),
+                "ativo": f"s_ativo_{i}" in form,
+            }
+            for i in range(total)
+        ]
+    linhas = [
+        {
+            "nome": s.nome, "duracao": str(s.duracao_min), "desc": s.descricao, "ativo": s.ativo,
+            "preco": "" if s.preco is None else f"{s.preco:.2f}".replace(".", ","),
+        }
+        for s in servicos.listar(session, so_ativos=False)
+    ]
+    linhas += [
+        {"nome": "", "preco": "", "duracao": "60", "desc": "", "ativo": True}
+        for _ in range(LINHAS_NOVAS)
+    ]
+    return [{"i": i, **linha} for i, linha in enumerate(linhas)]
+
+
 def _pagina(
     request: Request,
     session: Session,
@@ -212,13 +266,17 @@ def _pagina(
     elif aba == "aprendizados":
         dados["pendentes"] = aprendizado.pendentes(session)
         dados.setdefault("editados", {})
+    elif aba == "dados":
+        dados["fatos_campos"] = _campos_fatos(session, form or {})
+        dados["servicos_linhas"] = _linhas_servicos(session, form or {})
+        dados["horario_linhas"] = _linhas_horario(session, form or {})
+        dados["duracao_min"], dados["duracao_max"] = servicos.DURACAO_MIN, servicos.DURACAO_MAX
     elif aba == "informacoes":
         rascunho = conhecimento.ler(session, RASCUNHO)
         dados["rascunho"] = rascunho
         dados["publicada"] = conhecimento.ler(session, PUBLICADO)
         dados["texto_max"] = TEXTO_MAX
         dados.setdefault("lacunas", [])
-        dados["horario_linhas"] = _linhas_horario(session, form or {})
         if "numeros_ausentes" not in dados:
             dados["numeros_ausentes"] = (
                 organizador.numeros_ausentes(cfg.informacoes_texto, rascunho) if rascunho else []
@@ -307,7 +365,10 @@ def salvar_informacoes(
     )
 
 
-@router.post("/informacoes/horario", response_model=None)
+# ---- Dados do negócio (formulário: fonte autoritativa do bot) ----
+
+
+@router.post("/dados/horario", response_model=None)
 def salvar_horario(
     request: Request, session: SessionDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
@@ -322,9 +383,44 @@ def salvar_horario(
         erro = str(e)
     else:
         return RedirectResponse(
-            "/painel/configuracoes/informacoes?msg=horario_salvo", status.HTTP_303_SEE_OTHER
+            "/painel/configuracoes/dados?msg=horario_salvo", status.HTTP_303_SEE_OTHER
         )
-    return _pagina(request, session, "informacoes", erro=erro, status_code=422, form=form)
+    return _pagina(request, session, "dados", erro=erro, status_code=422, form=form)
+
+
+@router.post("/dados/fatos", response_model=None)
+def salvar_fatos(
+    request: Request, session: SessionDep, form: Formulario
+) -> HTMLResponse | RedirectResponse:
+    try:
+        fatos.salvar(session, {c.chave: form.get(f"fato_{c.chave}", "") for c in fatos.CAMPOS})
+    except fatos.FatosInvalidos as e:  # mensagens fixas do serviço
+        return _pagina(request, session, "dados", erro=str(e), status_code=422, form=form)
+    return RedirectResponse(
+        "/painel/configuracoes/dados?msg=fatos_salvos", status.HTTP_303_SEE_OTHER
+    )
+
+
+@router.post("/dados/servicos", response_model=None)
+def salvar_servicos(
+    request: Request, session: SessionDep, form: Formulario
+) -> HTMLResponse | RedirectResponse:
+    itens = [
+        {
+            "nome": form[f"s_nome_{i}"], "preco": form.get(f"s_preco_{i}", ""),
+            "duracao_min": form.get(f"s_duracao_{i}", ""), "descricao": form.get(f"s_desc_{i}", ""),
+            "ativo": f"s_ativo_{i}" in form, "linha": i + 1,
+        }
+        for i in range(_LINHAS_MAX)
+        if form.get(f"s_nome_{i}", "").strip()  # sem nome: linha vazia ou serviço removido
+    ]
+    try:
+        servicos.salvar_lista(session, itens)
+    except servicos.ServicosInvalidos as e:  # mensagens fixas do serviço
+        return _pagina(request, session, "dados", erro=str(e), status_code=422, form=form)
+    return RedirectResponse(
+        "/painel/configuracoes/dados?msg=servicos_salvos", status.HTTP_303_SEE_OTHER
+    )
 
 
 @router.post("/informacoes/organizar", response_class=HTMLResponse)

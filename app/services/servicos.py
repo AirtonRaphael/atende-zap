@@ -19,6 +19,7 @@ CORTE_SUGESTAO = 0.4
 SUGESTOES_MAX = 5
 TAMANHO_MIN_PARTE = 3  # busca por "contém" só com pelo menos isto
 _PRECO = re.compile(r"\d+([.,]\d{1,2})?|\d{1,3}(\.\d{3})+(,\d{1,2})?")
+_MILHAR = re.compile(r"\d{1,3}(\.\d{3})+")
 
 
 class ServicosInvalidos(ValueError):
@@ -43,7 +44,7 @@ def _preco(valor: object) -> Decimal | None:
             return None
         if not _PRECO.fullmatch(texto):
             raise ValueError
-        if "," in texto:
+        if "," in texto or _MILHAR.fullmatch(texto):  # 1.200,50 e 1.200 (ponto de milhar)
             texto = texto.replace(".", "").replace(",", ".")
         try:
             achado = Decimal(texto)
@@ -72,7 +73,7 @@ def salvar_lista(session: Session, itens: list[dict]) -> list[Servico]:
     novos: list[Servico] = []
     vistos: set[str] = set()
     for n, item in enumerate(itens, start=1):
-        rotulo = f"Serviço {n}"
+        rotulo = f"Serviço {item.get('linha', n)}"  # `linha`: posição na tela, se informada
         nome = " ".join(str(item.get("nome") or "").split())
         if not nome:
             raise ServicosInvalidos(f"{rotulo}: informe o nome.")

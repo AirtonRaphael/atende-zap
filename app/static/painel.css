@@ -207,3 +207,14 @@ main.tela-conversa {
   .dia-horario { grid-template-columns: 1fr 1fr; }
   .dia-horario label.aberto { grid-column: 1 / -1; padding-bottom: 0; }
 }
+
+.servicos-lista { display: grid; gap: 8px; }
+.servico-linha { display: grid; grid-template-columns: 2fr 1fr 1fr 3fr auto; gap: 8px; align-items: center; }
+.servico-cabecalho { font-size: 12px; font-weight: 600; color: var(--suave); }
+.servico-linha label.ativo { display: flex; align-items: center; gap: 6px; font-weight: 400; }
+.servico-linha input[type="checkbox"] { width: auto; }
+@media (max-width: 767px) {
+  .servico-cabecalho { display: none; }
+  .servico-linha { grid-template-columns: 1fr 1fr; padding-bottom: 12px; border-bottom: 1px solid var(--borda); }
+  .servico-linha input[name^="s_nome_"], .servico-linha input[name^="s_desc_"] { grid-column: 1 / -1; }
+}

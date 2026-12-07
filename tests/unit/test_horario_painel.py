@@ -1,3 +1,5 @@
+import re
+
 import pytest
 
 from app.core.config import settings
@@ -5,8 +7,8 @@ from app.services import horario
 from tests.unit.horarios import gravar
 
 AUTH = ("admin", "segredo-teste")
-INFO = "/painel/configuracoes/informacoes"
-URL = INFO + "/horario"
+DADOS = "/painel/configuracoes/dados"
+URL = DADOS + "/horario"
 
 
 @pytest.fixture(autouse=True)
@@ -26,7 +28,7 @@ def _form(**extra):
 
 def test_aba_mostra_os_sete_dias_com_valores_atuais(client, session):
     gravar(session, abre="08:00", fecha="17:30")
-    html = client.get(INFO, auth=AUTH).text
+    html = client.get(DADOS, auth=AUTH).text
     assert "Horário de funcionamento" in html
     for d in range(7):
         assert f'name="aberto_{d}"' in html
@@ -36,9 +38,9 @@ def test_aba_mostra_os_sete_dias_com_valores_atuais(client, session):
     assert 'type="time"' in html
     assert 'value="08:00"' in html and 'value="17:30"' in html
     assert 'name="duracao' not in html and "Duração do atendimento" not in html
-    assert "texto livre" in html  # a duração de cada serviço vai no texto livre
+    assert "Serviços" in html  # a duração de cada serviço vem do catálogo, na mesma aba
     assert "<b>Onde:</b>" in html
-    assert html.count(" checked") == 6  # domingo fechado
+    assert len(re.findall(r'name="aberto_\d" value="1" checked', html)) == 6  # domingo fechado
 
 
 def test_salvar_grava_e_vale_na_hora(client, session):
@@ -47,7 +49,7 @@ def test_salvar_grava_e_vale_na_hora(client, session):
         follow_redirects=False,
     )
     assert r.status_code == 303
-    assert r.headers["location"] == INFO + "?msg=horario_salvo"
+    assert r.headers["location"] == DADOS + "?msg=horario_salvo"
     session.expire_all()
     h = horario.obter(session)
     assert h.dias[5][1].strftime("%H:%M") == "13:00" and h.dias[6] is None
@@ -55,8 +57,13 @@ def test_salvar_grava_e_vale_na_hora(client, session):
     assert "Horário de funcionamento salvo." in html
 
 
+def test_informacoes_nao_tem_mais_o_horario(client):
+    html = client.get("/painel/configuracoes/informacoes", auth=AUTH).text
+    assert 'name="aberto_0"' not in html and "Salvar horário" not in html
+
+
 def test_mensagem_de_query_arbitraria_nao_vira_html(client):
-    html = client.get(INFO + "?msg=<script>x</script>", auth=AUTH).text
+    html = client.get(DADOS + "?msg=<script>x</script>", auth=AUTH).text
     assert "<script>x" not in html
 
 
