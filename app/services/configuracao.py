@@ -37,7 +37,6 @@ def obter(session: Session) -> Configuracao:
             negocio_nome="Meu negócio",
             whatsapp_verify_token=secrets.token_urlsafe(18),
             horario_json=horario.padrao_json(),
-            agenda_duracao_min=horario.padrao_duracao(),
         )
         session.add(cfg)
         try:

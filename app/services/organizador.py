@@ -20,7 +20,9 @@ Regras:
 - Responda apenas com JSON puro, sem explicações, neste formato:
   {"nos": [{"titulo": "...", "conteudo": "...", "filhos": [ ... ]}], "lacunas": ["..."]}
 - Preserve o conteúdo literalmente: não reescreva, não resuma, não arredonde nem altere \
-valores (preços, horários, telefones, endereços, prazos). Não invente nada.
+valores (preços, durações, horários, telefones, endereços, prazos). Não invente nada.
+- Mantenha a duração e o preço de cada serviço juntos, literalmente, no nó do próprio serviço \
+(por exemplo "Limpeza de pele": "R$ 120, 60 min").
 - Agrupe por assunto (por exemplo serviços, preços, horário de funcionamento, endereço, \
 formas de pagamento, regras de cancelamento).
 - Títulos curtos, de poucas palavras.
@@ -28,7 +30,8 @@ formas de pagamento, regras de cancelamento).
 fica no conteúdo do nó.
 - Todo trecho do texto deve aparecer em algum nó.
 - Em "lacunas", liste em português os assuntos comuns que o texto não cobre, entre: preços, \
-horário de funcionamento, endereço, formas de pagamento, cancelamento e remarcação. \
+duração de cada serviço, horário de funcionamento, endereço, formas de pagamento, \
+cancelamento e remarcação. \
 Cada item é uma frase curta, como "faltou: horário de funcionamento". \
 Se nada faltar, use lista vazia."""
 

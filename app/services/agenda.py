@@ -50,7 +50,7 @@ def agendar(
     agora = agora or datetime.now(UTC)
     inicio = inicio.astimezone(UTC)
     expediente = horario.obter(session)
-    fim = inicio + timedelta(minutes=duracao_min or expediente.duracao_min)
+    fim = inicio + timedelta(minutes=duracao_min or settings.agenda_duracao_min)
 
     if inicio <= agora:
         raise HorarioInvalido("Horário no passado")
@@ -85,6 +85,10 @@ def agendar(
     return agendamento, cliente
 
 
+def _passo() -> timedelta:
+    return timedelta(minutes=settings.agenda_passo_min)
+
+
 def _no_horario_de_atendimento(
     expediente: horario.Horario, inicio: datetime, fim: datetime
 ) -> bool:
@@ -98,37 +102,37 @@ def _no_horario_de_atendimento(
     fecha = datetime.combine(local.date(), janela[1], tzinfo=fuso)
     if local < abre or fim.astimezone(fuso) > fecha:
         return False
-    passo = timedelta(minutes=expediente.duracao_min)
-    return (local - abre) % passo == timedelta(0)
+    return (local - abre) % _passo() == timedelta(0)
 
 
 def horarios_livres(
     session: Session,
     calendario: CalendarClient,
     dia: date,
+    duracao_min: int | None = None,
     agora: datetime | None = None,
 ) -> list[datetime]:
-    """Inícios livres do dia (no fuso da agenda), de passo igual à duração em `horario.obter`."""
+    """Inícios livres do dia (no fuso da agenda), na grade de `agenda_passo_min` a partir da
+    hora de abrir, em que o intervalo inteiro da duração cabe no expediente e está livre."""
     fuso = ZoneInfo(settings.agenda_fuso)
     agora = (agora or datetime.now(UTC)).astimezone(fuso)
-    expediente = horario.obter(session)
-    janela = expediente.dias.get(dia.weekday())
+    janela = horario.obter(session).dias.get(dia.weekday())
     if janela is None or _fora_da_janela_de_datas(dia, agora):
         return []
 
-    passo = timedelta(minutes=expediente.duracao_min)
+    duracao = timedelta(minutes=duracao_min or settings.agenda_duracao_min)
     fecha = datetime.combine(dia, janela[1], tzinfo=fuso)
     inicio = datetime.combine(dia, janela[0], tzinfo=fuso)
     livres: list[datetime] = []
-    while inicio + passo <= fecha:
-        fim = inicio + passo
+    while inicio + duracao <= fecha:
+        fim = inicio + duracao
         if (
             inicio > agora
             and not conflito_local(session, inicio.astimezone(UTC), fim.astimezone(UTC))
             and calendario.livre(inicio, fim)
         ):
             livres.append(inicio)
-        inicio = fim
+        inicio += _passo()
     return livres
 
 
@@ -142,28 +146,35 @@ def motivo_sem_horarios(
     dia: date,
     agora: datetime | None = None,
     livres: list[datetime] | None = None,
+    duracao_min: int | None = None,
 ) -> str | None:
     """Por que `horarios_livres` não tem nada no dia: "dia passado", "dia fechado",
-    "fora do prazo", "dia encerrado" (hoje, já sem horários a oferecer), "sem vagas";
-    None se há horários livres. Passe `livres` se já os tem: evita consultar o provedor de novo."""
+    "fora do prazo", "dia encerrado" (hoje, sem nenhum início da grade que ainda caiba a
+    duração), "sem vagas"; None se há horários livres. Passe `livres` se já os tem: evita
+    consultar o provedor de novo."""
     fuso = ZoneInfo(settings.agenda_fuso)
     agora = (agora or datetime.now(UTC)).astimezone(fuso)
     if dia < agora.date():
         return "dia passado"
-    expediente = horario.obter(session)
-    janela = expediente.dias.get(dia.weekday())
+    janela = horario.obter(session).dias.get(dia.weekday())
     if janela is None:
         return "dia fechado"
     if _fora_da_janela_de_datas(dia, agora):
         return "fora do prazo"
     if livres is None:
-        livres = horarios_livres(session, calendario, dia, agora)
+        livres = horarios_livres(session, calendario, dia, duracao_min, agora)
     if livres:
         return None
-    ultimo = datetime.combine(dia, janela[1], tzinfo=fuso) - timedelta(
-        minutes=expediente.duracao_min
-    )
-    return "dia encerrado" if dia == agora.date() and ultimo <= agora else "sem vagas"
+    if dia == agora.date():
+        duracao = timedelta(minutes=duracao_min or settings.agenda_duracao_min)
+        inicio = datetime.combine(dia, janela[0], tzinfo=fuso)
+        fecha = datetime.combine(dia, janela[1], tzinfo=fuso)
+        while inicio + duracao <= fecha:
+            if inicio > agora:
+                return "sem vagas"  # ainda há início possível; estava tudo ocupado
+            inicio += _passo()
+        return "dia encerrado"
+    return "sem vagas"
 
 
 def listar(

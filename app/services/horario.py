@@ -1,6 +1,6 @@
 """Horário de funcionamento: fonte única (banco), usada pela agenda e pelo prompt do bot.
 
-`AGENDA_ABRE/FECHA/DIAS/DURACAO_MIN` do .env só dão o valor inicial (linha nova ou migração).
+`AGENDA_ABRE/FECHA/DIAS` do .env só dão o valor inicial (linha nova ou migração).
 """
 import json
 import re
@@ -12,8 +12,6 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 
 NOMES_DIAS = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")
-DURACAO_MIN = 15
-DURACAO_MAX = 480
 _HHMM = re.compile(r"(\d{1,2}):(\d{2})")
 
 
@@ -24,7 +22,6 @@ class HorarioInvalidoConfig(ValueError):
 @dataclass(frozen=True)
 class Horario:
     dias: dict[int, tuple[time, time] | None]  # 0=segunda ... 6=domingo; None = fechado
-    duracao_min: int
 
     def abertos(self) -> list[int]:
         return [d for d in range(7) if self.dias.get(d)]
@@ -46,10 +43,6 @@ def padrao_dias() -> dict[int, tuple[time, time] | None]:
     abre, fecha = (_hora(v, 0) for v in (settings.agenda_abre, settings.agenda_fecha))
     abertos = {int(d) for d in settings.agenda_dias.split(",") if d.strip().isdigit()}
     return {d: (abre, fecha) if d in abertos else None for d in range(7)}
-
-
-def padrao_duracao() -> int:
-    return settings.agenda_duracao_min
 
 
 def _serializar(dias: dict[int, tuple[time, time] | None]) -> str:
@@ -82,21 +75,15 @@ def obter(session: Session) -> Horario:
         dias = _ler(cfg.horario_json)
     except (ValueError, TypeError, AttributeError, IndexError):  # vazio ou corrompido
         dias = padrao_dias()
-    return Horario(dias=dias, duracao_min=cfg.agenda_duracao_min or padrao_duracao())
+    return Horario(dias=dias)
 
 
 def salvar(
-    session: Session,
-    dias: dict[int, tuple[str | time, str | time] | None],
-    duracao_min: int,
+    session: Session, dias: dict[int, tuple[str | time, str | time] | None]
 ) -> Horario:
     """Valida e grava (commit único). Levanta `HorarioInvalidoConfig` sem gravar nada."""
     from app.services import configuracao
 
-    if not isinstance(duracao_min, int) or not DURACAO_MIN <= duracao_min <= DURACAO_MAX:
-        raise HorarioInvalidoConfig(
-            f"Duração do atendimento: informe de {DURACAO_MIN} a {DURACAO_MAX} minutos."
-        )
     limpo: dict[int, tuple[time, time] | None] = {}
     for d in range(7):
         v = dias.get(d)
@@ -113,9 +100,8 @@ def salvar(
         raise HorarioInvalidoConfig("Marque ao menos um dia como aberto.")
     cfg = configuracao.obter(session)
     cfg.horario_json = _serializar(limpo)
-    cfg.agenda_duracao_min = duracao_min
     session.commit()
-    return Horario(dias=limpo, duracao_min=duracao_min)
+    return Horario(dias=limpo)
 
 
 def _fmt(t: time) -> str:
@@ -144,7 +130,4 @@ def descrever(h: Horario) -> str:
         else f"{_nome_grupo(ds)}, das {_fmt(v[0])} às {_fmt(v[1])}"
         for ds, v in grupos
     ]
-    return (
-        f"Horário de funcionamento: {'; '.join(partes)}. "
-        f"Cada atendimento dura {h.duracao_min} minutos."
-    )
+    return f"Horário de funcionamento: {'; '.join(partes)}."

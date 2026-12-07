@@ -11,6 +11,5 @@ def gravar(
     abre: str = "09:00",
     fecha: str = "18:00",
     dias: tuple[int, ...] = SEG_A_SAB,
-    duracao: int = 60,
 ) -> None:
-    horario.salvar(session, {d: ((abre, fecha) if d in dias else None) for d in range(7)}, duracao)
+    horario.salvar(session, {d: ((abre, fecha) if d in dias else None) for d in range(7)})

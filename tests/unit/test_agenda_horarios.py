@@ -3,6 +3,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from app.core.config import settings
 from app.services import horario as horario_svc
 from app.services.agenda import HorarioInvalido, agendar, horarios_livres, motivo_sem_horarios
 from tests.unit.horarios import gravar
@@ -12,7 +13,8 @@ AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
 
 
 @pytest.fixture(autouse=True)
-def horario(session):
+def horario(session, monkeypatch):
+    monkeypatch.setattr(settings, "agenda_passo_min", 60)  # grade de 1 h (padrão de produção: 30)
     gravar(session, abre="18:00", fecha="21:00")
 
 
@@ -49,7 +51,7 @@ def test_dia_fechado_passado_ou_longe_demais(session, fake_cal, dia):
 
 def test_sabado_so_ate_13h_e_domingo_fechado(session, fake_cal):
     dias = {d: ("09:00", "18:00") for d in range(5)} | {5: ("09:00", "13:00"), 6: None}
-    horario_svc.salvar(session, dias, 60)
+    horario_svc.salvar(session, dias)
     sabado = horarios_livres(session, fake_cal, date(2026, 12, 12), agora=AGORA)
     assert [h.strftime("%H:%M") for h in sabado] == ["09:00", "10:00", "11:00", "12:00"]
     assert horarios_livres(session, fake_cal, date(2026, 12, 13), agora=AGORA) == []
@@ -64,13 +66,45 @@ def test_sabado_so_ate_13h_e_domingo_fechado(session, fake_cal):
     assert ag.status == "confirmado"
 
 
-def test_duracao_vem_do_banco(session, fake_cal):
-    gravar(session, abre="18:00", fecha="21:00", duracao=90)
-    livres = horarios_livres(session, fake_cal, date(2026, 12, 10), agora=AGORA)
-    assert [h.strftime("%H:%M") for h in livres] == ["18:00", "19:30"]
+def _horas(livres):
+    return [h.strftime("%H:%M") for h in livres]
+
+
+def test_duracao_do_servico_define_os_inicios_que_cabem(session, fake_cal, monkeypatch):
+    monkeypatch.setattr(settings, "agenda_passo_min", 30)
+    dia = date(2026, 12, 10)  # quinta, 18h às 21h
+    assert _horas(horarios_livres(session, fake_cal, dia, 30, agora=AGORA)) == [
+        "18:00", "18:30", "19:00", "19:30", "20:00", "20:30"
+    ]
+    assert _horas(horarios_livres(session, fake_cal, dia, 90, agora=AGORA)) == [
+        "18:00", "18:30", "19:00", "19:30"
+    ]
+    assert _horas(horarios_livres(session, fake_cal, dia, 180, agora=AGORA)) == ["18:00"]
+    assert horarios_livres(session, fake_cal, dia, 181, agora=AGORA) == []
+    # sem duração: o padrão do .env (60 min)
+    assert _horas(horarios_livres(session, fake_cal, dia, agora=AGORA))[-1] == "20:00"
+
+
+def test_agendar_com_duracao_propria(session, fake_cal, monkeypatch):
+    monkeypatch.setattr(settings, "agenda_passo_min", 30)
     ag, _ = agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, 19, 30, tzinfo=FUSO),
-                    agora=AGORA)
+                    duracao_min=90, agora=AGORA)
     assert (ag.fim - ag.inicio).total_seconds() == 90 * 60
+    with pytest.raises(HorarioInvalido, match="Fora do horário"):  # 20:30 + 60 passa das 21h
+        agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 11, 20, 30, tzinfo=FUSO),
+                duracao_min=60, agora=AGORA)
+    with pytest.raises(HorarioInvalido, match="Fora do horário"):  # fora da grade de 30 min
+        agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 11, 19, 15, tzinfo=FUSO),
+                duracao_min=30, agora=AGORA)
+
+
+def test_conflito_considera_a_duracao_inteira(session, fake_cal, monkeypatch):
+    monkeypatch.setattr(settings, "agenda_passo_min", 30)
+    agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, 19, 30, tzinfo=FUSO),
+            duracao_min=30, agora=AGORA)  # ocupa 19:30-20:00
+    dia = date(2026, 12, 10)
+    assert "19:00" not in _horas(horarios_livres(session, fake_cal, dia, 60, agora=AGORA))
+    assert "19:00" in _horas(horarios_livres(session, fake_cal, dia, 30, agora=AGORA))
 
 
 def test_horario_editado_vale_na_hora(session, fake_cal):
@@ -97,3 +131,34 @@ def test_motivo_sem_vagas(session, fake_cal):
         agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, h, tzinfo=FUSO),
                 agora=AGORA)
     assert motivo_sem_horarios(session, fake_cal, date(2026, 12, 10), AGORA) == "sem vagas"
+
+
+def test_motivo_depende_da_duracao(session, fake_cal, monkeypatch):
+    monkeypatch.setattr(settings, "agenda_passo_min", 30)
+    dia = date(2026, 12, 10)
+    agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, 19, 30, tzinfo=FUSO),
+            duracao_min=30, agora=AGORA)
+    for h in (18, 20):
+        agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, h, tzinfo=FUSO),
+                duracao_min=60, agora=AGORA)
+    # sobraram 19:00-19:30 (30 min) e nada mais
+    assert motivo_sem_horarios(session, fake_cal, dia, AGORA, duracao_min=30) is None
+    assert motivo_sem_horarios(session, fake_cal, dia, AGORA, duracao_min=120) == "sem vagas"
+
+
+def test_dia_encerrado_hoje_quando_nenhum_inicio_cabe(session, fake_cal, monkeypatch):
+    monkeypatch.setattr(settings, "agenda_passo_min", 30)
+    hoje = date(2026, 12, 9)
+    tarde = datetime(2026, 12, 9, 19, 40, tzinfo=FUSO)  # restam 20:00 (60) e 20:30 (30)
+    assert motivo_sem_horarios(session, fake_cal, hoje, tarde, duracao_min=30) is None
+    assert motivo_sem_horarios(session, fake_cal, hoje, tarde, duracao_min=90) == "dia encerrado"
+    # outro dia nunca é "encerrado", mesmo que a duração não caiba em nenhuma grade
+    assert motivo_sem_horarios(session, fake_cal, date(2026, 12, 10), tarde,
+                               duracao_min=400) == "sem vagas"
+
+
+def test_motivo_com_livres_conhecidos_nao_consulta_o_provedor(session, fake_cal):
+    fake_cal.falhar = True  # qualquer chamada ao provedor levantaria
+    assert motivo_sem_horarios(session, fake_cal, date(2026, 12, 10), AGORA, livres=[]) == (
+        "sem vagas"
+    )

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -198,7 +199,7 @@ def test_erro_de_banco_na_ferramenta_nao_perde_mensagens(
         s.flush()
 
     monkeypatch.setattr("app.services.ferramentas.horarios_livres", quebra)
-    chamada = ChamadaFerramenta("c1", "consultar_horarios", {"data": "2026-12-10"})
+    chamada = ChamadaFerramenta("c1", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
     fake_llm._fila.extend([
         RespostaLLM(None, [chamada], {"role": "assistant", "content": None}),
         "Não consegui ver a agenda agora.",

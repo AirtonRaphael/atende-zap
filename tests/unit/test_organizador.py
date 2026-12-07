@@ -106,3 +106,10 @@ def test_titulo_com_separador_e_substituido():
         "Pizza > Doce R$ 40",
     )
     assert r.nos[0].titulo == "Pizza - Doce"
+
+
+def test_instrucoes_pedem_duracao_junto_do_servico():
+    from app.services.organizador import INSTRUCOES
+
+    assert "duração" in INSTRUCOES and "preço" in INSTRUCOES
+    assert "duração de cada serviço" in INSTRUCOES  # também entre as lacunas comuns

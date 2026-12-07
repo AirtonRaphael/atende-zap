@@ -15,6 +15,7 @@ FUSO = ZoneInfo("America/Sao_Paulo")
 @pytest.fixture(autouse=True)
 def horario(session, monkeypatch):
     monkeypatch.setattr(settings, "agenda_fuso", "America/Sao_Paulo")
+    monkeypatch.setattr(settings, "agenda_passo_min", 60)
     gravar(session, abre="09:00", fecha="18:00")
 
 

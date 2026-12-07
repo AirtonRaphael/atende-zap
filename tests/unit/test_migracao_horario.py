@@ -42,11 +42,32 @@ def test_migracao_0010_preenche_a_partir_do_env_e_reverte(tmp_path, monkeypatch)
     eng.dispose()
 
 
+def test_migracao_0011_remove_duracao_e_reverte(tmp_path, monkeypatch):
+    url = f"sqlite:///{tmp_path / 'd.db'}"
+    monkeypatch.setattr(settings, "database_url", url)
+    cfg = Config("alembic.ini")
+    command.upgrade(cfg, "0010")
+    eng = create_engine(url)
+    with eng.begin() as c:
+        c.execute(text("INSERT INTO configuracao (id, negocio_nome) VALUES (1, 'Clínica')"))
+    command.upgrade(cfg, "0011")
+    assert "agenda_duracao_min" not in _colunas(eng)
+    assert "horario_json" in _colunas(eng)
+    with eng.connect() as c:
+        assert c.execute(text("SELECT negocio_nome FROM configuracao")).scalar() == "Clínica"
+    command.downgrade(cfg, "0010")
+    with eng.connect() as c:
+        assert c.execute(text("SELECT agenda_duracao_min FROM configuracao")).scalar() == 60
+    command.upgrade(cfg, "0011")
+    assert "agenda_duracao_min" not in _colunas(eng)
+    eng.dispose()
+
+
 def test_migracao_0010_sem_linha_de_configuracao(tmp_path, monkeypatch):
     url = f"sqlite:///{tmp_path / 'v.db'}"
     monkeypatch.setattr(settings, "database_url", url)
     cfg = Config("alembic.ini")
-    command.upgrade(cfg, "0010")
+    command.upgrade(cfg, "0011")
     eng = create_engine(url)
     with eng.connect() as c:
         assert c.execute(text("SELECT count(*) FROM configuracao")).scalar() == 0

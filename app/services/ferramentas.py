@@ -54,25 +54,34 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrigatorios: list[str])
     }
 
 
+_DURACAO = {
+    "type": "integer",
+    "description": "Duração do serviço em minutos, conforme as informações do negócio",
+}
+
 FERRAMENTAS: list[dict] = [
     _ferramenta(
         "consultar_horarios",
-        "Lista os horários livres para agendamento em um dia. Se vier vazio, o resultado traz o "
-        "'motivo' (e, para dia fechado, os 'dias_abertos').",
-        {"data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"}},
-        ["data"],
+        "Lista os horários livres para agendar um serviço com a duração informada, em um dia. "
+        "Se vier vazio, o resultado traz o 'motivo' (e, para dia fechado, os 'dias_abertos').",
+        {
+            "data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"},
+            "duracao_min": _DURACAO,
+        },
+        ["data", "duracao_min"],
     ),
     _ferramenta(
         "agendar",
-        "Agenda um horário para o cliente desta conversa.",
+        "Agenda um serviço, com a duração informada, para o cliente desta conversa.",
         {
             "data_hora": {
                 "type": "string",
                 "description": "AAAA-MM-DDTHH:MM, horário local",
             },
+            "duracao_min": _DURACAO,
             "nome": {"type": "string", "description": "Nome do cliente"},
         },
-        ["data_hora"],
+        ["data_hora", "duracao_min"],
     ),
     _ferramenta(
         "transferir_para_humano",
@@ -105,17 +114,35 @@ def _texto(args: dict, chave: str) -> str:
     return valor.strip()
 
 
+DURACAO_MIN, DURACAO_MAX = 15, 480
+
+
+def _duracao(args: dict) -> int:
+    valor = args.get("duracao_min")
+    if isinstance(valor, str) and valor.strip().isdigit():
+        valor = int(valor.strip())
+    if isinstance(valor, bool) or not isinstance(valor, int) or not (
+        DURACAO_MIN <= valor <= DURACAO_MAX
+    ):
+        raise _ArgumentoInvalido(
+            f"Informe 'duracao_min' em minutos ({DURACAO_MIN} a {DURACAO_MAX}), "
+            "conforme as informações do negócio"
+        )
+    return valor
+
+
 def _consultar(ctx: Contexto, args: dict) -> dict:
     try:
         dia = date.fromisoformat(_texto(args, "data"))
     except ValueError:
         raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
-    livres = horarios_livres(ctx.session, ctx.calendario, dia, agora=ctx.agora)
+    duracao = _duracao(args)
+    livres = horarios_livres(ctx.session, ctx.calendario, dia, duracao, agora=ctx.agora)
     resposta: dict = {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
     if not livres:
         # sem isto o modelo vê só "[]" e diz "verifiquei e não há horários" até para dia fechado
         motivo = motivo_sem_horarios(
-            ctx.session, ctx.calendario, dia, ctx.agora, livres=livres
+            ctx.session, ctx.calendario, dia, ctx.agora, livres=livres, duracao_min=duracao
         )
         resposta["motivo"] = motivo or "sem vagas"
         if motivo == "dia fechado":
@@ -129,10 +156,14 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
         inicio = datetime.strptime(_texto(args, "data_hora"), "%Y-%m-%dT%H:%M")
     except ValueError:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
+    duracao = _duracao(args)
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
-    agendar(ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, agora=ctx.agora)
+    agendar(
+        ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, duracao_min=duracao,
+        agora=ctx.agora,
+    )
     ctx.agendado = inicio
     return {"ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
 

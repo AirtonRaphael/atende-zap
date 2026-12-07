@@ -148,10 +148,10 @@ def _erro_ia(e: LLMError) -> str:
     return "Erro do provedor (sem resposta válida)."
 
 
-def _linhas_horario(session: Session, form: dict[str, str]) -> tuple[list[dict], str]:
+def _linhas_horario(session: Session, form: dict[str, str]) -> list[dict]:
     """Uma linha por dia para o formulário: o que o dono digitou (se houve erro) ou o salvo."""
     atual = horario.obter(session)
-    if "duracao" in form:  # reexibe a tentativa rejeitada
+    if any(c.startswith(("abre_", "fecha_")) for c in form):  # reexibe a tentativa rejeitada
         linhas = [
             {
                 "nome": horario.NOMES_DIAS[d].capitalize(), "i": d,
@@ -160,7 +160,7 @@ def _linhas_horario(session: Session, form: dict[str, str]) -> tuple[list[dict],
             }
             for d in range(7)
         ]
-        return linhas, form["duracao"]
+        return linhas
     linhas = []
     for d in range(7):
         janela = atual.dias.get(d)
@@ -171,7 +171,7 @@ def _linhas_horario(session: Session, form: dict[str, str]) -> tuple[list[dict],
                 "fecha": janela[1].strftime("%H:%M") if janela else "18:00",
             }
         )
-    return linhas, str(atual.duracao_min)
+    return linhas
 
 
 def _pagina(
@@ -218,7 +218,7 @@ def _pagina(
         dados["publicada"] = conhecimento.ler(session, PUBLICADO)
         dados["texto_max"] = TEXTO_MAX
         dados.setdefault("lacunas", [])
-        dados["horario_linhas"], dados["horario_duracao"] = _linhas_horario(session, form or {})
+        dados["horario_linhas"] = _linhas_horario(session, form or {})
         if "numeros_ausentes" not in dados:
             dados["numeros_ausentes"] = (
                 organizador.numeros_ausentes(cfg.informacoes_texto, rascunho) if rascunho else []
@@ -317,21 +317,13 @@ def salvar_horario(
         for d in range(7)
     }
     try:
-        duracao = int(form.get("duracao", "").strip())
-    except ValueError:
-        erro = (
-            f"Duração do atendimento: informe de {horario.DURACAO_MIN} "
-            f"a {horario.DURACAO_MAX} minutos."
-        )
+        horario.salvar(session, dias)
+    except horario.HorarioInvalidoConfig as e:  # mensagens fixas do serviço
+        erro = str(e)
     else:
-        try:
-            horario.salvar(session, dias, duracao)
-        except horario.HorarioInvalidoConfig as e:  # mensagens fixas do serviço
-            erro = str(e)
-        else:
-            return RedirectResponse(
-                "/painel/configuracoes/informacoes?msg=horario_salvo", status.HTTP_303_SEE_OTHER
-            )
+        return RedirectResponse(
+            "/painel/configuracoes/informacoes?msg=horario_salvo", status.HTTP_303_SEE_OTHER
+        )
     return _pagina(request, session, "informacoes", erro=erro, status_code=422, form=form)
 
 

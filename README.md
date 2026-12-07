@@ -56,14 +56,22 @@ tokens de saída) e `ORGANIZADOR_TIMEOUT` (padrão `180`, segundos). Alguns prov
 limitam a saída a menos que isso (por exemplo, modelos da Groq e do Gemini): se o Organizar
 falhar com erro 400, diminua `ORGANIZADOR_MAX_TOKENS`.
 
-**Horário de funcionamento** (bloco no topo da aba Informações): dias, horário de abrir e de fechar
-e duração do atendimento. É a fonte única: a agenda só oferece horários dentro dele e o bot recebe
-o mesmo horário no prompt (ele vale mais que o texto livre, se os dois discordarem). Vale assim que
-você clica em **Salvar horário**, sem precisar publicar. `AGENDA_ABRE`, `AGENDA_FECHA`,
-`AGENDA_DIAS` e `AGENDA_DURACAO_MIN` do `.env` só preenchem o valor inicial.
+**Horário de funcionamento** (bloco no topo da aba Informações): dias e horário de abrir e de
+fechar. É a fonte única: a agenda só oferece horários dentro dele e o bot recebe o mesmo horário
+no prompt (ele vale mais que o texto livre, se os dois discordarem). Vale assim que você clica em
+**Salvar horário**, sem precisar publicar. `AGENDA_ABRE`, `AGENDA_FECHA` e `AGENDA_DIAS` do `.env`
+só preenchem o valor inicial.
+
+**Duração de cada serviço**: fica no texto livre, junto do preço (ex.: "Limpeza de pele: R$ 120,
+60 min"). O bot lê a duração do serviço nas informações e a passa à agenda, que só oferece inícios
+em que o serviço inteiro cabe no expediente e está livre. Se a duração de um serviço não estiver
+nas informações, o bot não chuta: chama uma pessoa. O **Organizar** mantém duração e preço juntos
+e avisa quando falta a duração. No `.env`, `AGENDA_PASSO_MIN` (padrão `30`) é a grade dos inícios
+possíveis a partir da hora de abrir, e `AGENDA_DURACAO_MIN` (padrão `60`) é só a duração usada
+quando quem agenda não informa uma (por exemplo, chamadas diretas à API REST).
 
 > **Atualizando uma instalação existente:** a migração `0010` (`alembic upgrade head`) copia o
-> horário atual do `.env` para o banco. Depois disso, edite o horário no painel; mudar o `.env`
+> horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara). Depois disso, edite o horário no painel; mudar o `.env`
 > não altera mais nada.
 
 **Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
