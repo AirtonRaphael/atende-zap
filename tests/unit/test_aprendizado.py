@@ -115,7 +115,8 @@ def test_aprovar_acrescenta_ao_texto_livre(session):
     assert texto == (
         "Abrimos às 9h.\n\nAprendizados aprovados:\nP: Aceitam Pix?\nR: Sim, aceitamos Pix."
     )
-    no = conhecimento.abrir(conhecimento.ler(session, PUBLICADO), "Pagamento")
+    arvore = conhecimento.ler(session, PUBLICADO)
+    no = next(n for n in arvore if n.titulo == "Pagamento")
     assert "R: Sim, aceitamos Pix." in no.conteudo
     assert session.get(Aprendizado, a.id).status == "aprovado"
     # segundo aprendizado: cabeçalho não se repete
@@ -139,7 +140,8 @@ def test_aprovar_com_edicao_usa_texto_editado(session):
     aprendizado.aprovar(session, a.id, "Pix?", "Só Pix à vista.", "Pagamento > Pix")
     texto = configuracao.obter(session).informacoes_texto
     assert "P: Pix?\nR: Só Pix à vista." in texto and "aceitamos" not in texto
-    no = conhecimento.abrir(conhecimento.ler(session, PUBLICADO), "Pagamento > Pix")
+    pagamento = next(n for n in conhecimento.ler(session, PUBLICADO) if n.titulo == "Pagamento")
+    no = next(f for f in pagamento.filhos if f.titulo == "Pix")
     assert no.conteudo == "P: Pix?\nR: Só Pix à vista."
 
 

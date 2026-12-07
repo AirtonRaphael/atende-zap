@@ -113,6 +113,17 @@ def test_pergunta_sem_resposta_nos_dados_transfere_sem_chamar_o_principal(
     assert len(llm.chamadas) == 1
 
 
+def test_recuperador_decide_a_transferencia_de_ponta_a_ponta(client, session, fake_llm):
+    from tests.unit.recuperacao import rec
+
+    fake_llm.recuperacao = rec("saudacao", campos=["endereco"])  # modelo errou a intenção
+    r = client.post("/mensagens", json=_payload(texto="oi, qual o endereço?"))
+    corpo = r.json()
+    assert (corpo["acao"], corpo["texto"]) == ("transferir", TEXTO_TRANSFERENCIA)
+    assert len(fake_llm.recuperacoes) == 1 and fake_llm.chamadas == []  # principal nunca rodou
+    assert session.get(Conversa, corpo["conversa_id"]).status == StatusConversa.humano
+
+
 def test_consumo_gravado_na_mensagem_do_bot(client, session, com_conhecimento, fake_llm):
     fake_llm._fila.append(
         RespostaLLM("Abrimos às 18h.", [], {"role": "assistant"}, Consumo(120, 30, 800))

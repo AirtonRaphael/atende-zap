@@ -75,21 +75,71 @@ def test_trecho_inventado_ou_curto_e_descartado(base):
     assert r.trechos == () and r.transferir is True
 
 
+def test_trecho_precisa_de_8_caracteres_ou_2_palavras(base):
+    _, r = _recuperar(base, rec("informacao", trechos=["Pix", "Entrega", "Pix e"]))
+    assert r.trechos == ("Pix e",)  # "Pix" e "Entrega" (7 letras) são curtos demais
+    _, r = _recuperar(base, rec("informacao", trechos=["Pagamento"]))
+    assert r.trechos == ("pagamento",)  # 9 caracteres
+
+
+def test_trecho_que_e_marcador_de_vazio_e_descartado(base):
+    saida = rec("informacao", suficiente=True, trechos=[
+        "Ponto de referência: (não cadastrado)", "Serviços: (nenhum cadastrado)",
+        "(nenhuma outra informação cadastrada)", "(não cadastrado)",
+    ])
+    _, r = _recuperar(base, saida)
+    assert r.trechos == ()
+
+
 def test_campos_filtrados_as_chaves_conhecidas(base):
     _, r = _recuperar(base, rec("informacao", campos=["endereco", "Telefone", "senha", 7]))
     assert r.campos == ("endereco", "telefone")
     assert r.transferir is False
 
 
-def test_campo_nao_cadastrado_torna_insuficiente(base):
-    _, r = _recuperar(base, rec("informacao", campos=["endereco", "site"], suficiente=True))
-    assert r.suficiente is False and r.transferir is True
+def test_campo_vazio_sem_trecho_valido_transfere_em_qualquer_intencao(base):
+    for intencao in ("informacao", "saudacao", "agendamento"):
+        _, r = _recuperar(base, rec(intencao, campos=["endereco", "site"], suficiente=True))
+        assert r.campos == ("endereco",) and r.campos_vazios == ("site",)
+        assert r.transferir is True
+
+
+def test_campo_vazio_com_trecho_valido_da_arvore_nao_transfere(base):
+    saida = rec("informacao", campos=["site"], trechos=["Rua das Oliveiras, 123, Centro."])
+    _, r = _recuperar(base, saida)
+    assert r.campos == () and r.campos_vazios == ("site",)
+    assert r.trechos == ("Rua das Oliveiras, 123, Centro.",)
+    assert r.transferir is False
+
+
+def test_intencao_e_campos_aceitam_acento_caixa_e_espaco(base):
+    _, r = _recuperar(base, rec(" Informação ", campos=["Endereço", " TELEFONE "]))
+    assert r.intencao == "informacao" and r.campos == ("endereco", "telefone")
+    _, r = _recuperar(base, rec("Fora do Contexto"))
+    assert r.intencao == "fora_do_contexto"
+    _, r = _recuperar(base, rec(" Saudacao "))
+    assert r.intencao == "saudacao"
+
+
+def test_campos_trechos_e_suficiente_ausentes_viram_padrao(base):
+    _, r = _recuperar(base, '{"intencao": "saudacao"}')
+    assert (r.campos, r.trechos, r.suficiente, r.agendamento_tambem) == ((), (), False, False)
+    _, r = _recuperar(base, '{"intencao": "informacao", "campos": null, "trechos": "x"}')
+    assert r.transferir is True
+
+
+def test_agendamento_tambem_e_opcional_e_booleano(base):
+    _, r = _recuperar(base, rec("informacao", campos=["endereco"], agendamento_tambem=True))
+    assert r.agendamento_tambem is True and r.transferir is False
+    _, r = _recuperar(base, rec("informacao", campos=["endereco"], agendamento_tambem="sim"))
+    assert r.agendamento_tambem is False
 
 
 def test_decisao_de_transferir_e_do_codigo():
-    def r(intencao, suficiente=True, campos=(), trechos=()):
-        return recuperador.Recuperacao(intencao, tuple(campos), tuple(trechos), suficiente,
-                                       Consumo())
+    def r(intencao, suficiente=True, campos=(), trechos=(), vazios=()):
+        return recuperador.Recuperacao(
+            intencao, tuple(campos), tuple(trechos), suficiente, Consumo(), tuple(vazios)
+        )
 
     assert r("humano").transferir and r("fora_do_contexto").transferir
     assert r("informacao", False, ["endereco"]).transferir
@@ -97,6 +147,9 @@ def test_decisao_de_transferir_e_do_codigo():
     assert not r("informacao", True, ["endereco"]).transferir
     assert not r("informacao", True, trechos=["x"]).transferir
     assert not r("agendamento", False).transferir and not r("saudacao", False).transferir
+    assert r("saudacao", vazios=["endereco"]).transferir
+    assert r("agendamento", campos=["telefone"], vazios=["endereco"]).transferir
+    assert not r("informacao", True, vazios=["endereco"], trechos=["x y"]).transferir
 
 
 def test_consumo_vem_da_resposta(base):
@@ -111,9 +164,7 @@ def test_json_cercado_por_crases_funciona(base):
 
 @pytest.mark.parametrize("bruto", [
     "isso não é json", "[]", '{"intencao": "xis", "campos": [], "trechos": [], "suficiente": true}',
-    '{"intencao": "informacao", "campos": "endereco", "trechos": [], "suficiente": true}',
-    '{"intencao": "informacao", "campos": [], "trechos": []}',
-    '{"intencao": "informacao", "campos": [], "trechos": [], "suficiente": "sim"}',
+    '{"campos": [], "trechos": [], "suficiente": true}', '{"intencao": 3}',
 ])
 def test_saida_invalida_levanta_com_o_consumo(base, bruto):
     llm = FakeLLM([_resp(bruto, Consumo(7, 3, 0))])

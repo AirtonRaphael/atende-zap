@@ -149,19 +149,6 @@ def _partes(caminho: str) -> list[str]:
     return [p.strip() for p in caminho.split(SEPARADOR.strip()) if p.strip()]
 
 
-def abrir(nos: list[No], caminho: str) -> No | None:
-    """Nó do caminho ("A > B"), sem diferenciar maiúsculas nem acentos."""
-    atual: No | None = None
-    nivel = nos
-    for parte in _partes(caminho):
-        alvo = normalizar(parte)
-        atual = next((n for n in nivel if normalizar(n.titulo) == alvo), None)
-        if atual is None:
-            return None
-        nivel = atual.filhos
-    return atual
-
-
 def _anexar_na_versao(session: Session, versao: str, partes: list[str], texto: str) -> None:
     pai_id: int | None = None
     linha: NoConhecimento | None = None

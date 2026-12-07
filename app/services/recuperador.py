@@ -24,17 +24,23 @@ SAUDACAO, INFORMACAO, AGENDAMENTO, HUMANO, FORA_DO_CONTEXTO = (
     "saudacao", "informacao", "agendamento", "humano", "fora_do_contexto"
 )
 INTENCOES = (SAUDACAO, INFORMACAO, AGENDAMENTO, HUMANO, FORA_DO_CONTEXTO)
-TRECHO_MIN = 3  # caracteres (normalizados) para um trecho valer
+TRECHO_MIN_CARACTERES = 8  # um trecho vale com 8 caracteres normalizados ou 2 palavras
+TRECHO_MIN_PALAVRAS = 2
 TRECHOS_MAX = 12
 SEM_ARVORE = "(nenhuma outra informação cadastrada)"
+_MARCADORES_VAZIOS = tuple(
+    conhecimento.normalizar(m)
+    for m in (SEM_ARVORE, fatos.NAO_CADASTRADO, "(nenhum cadastrado)")
+)
 
 PROMPT_RECUPERADOR = """Você é o analista que, antes de o atendente responder, procura nos dados do negócio acima o que o cliente está pedindo. Você NÃO conversa com o cliente.
 
 Responda apenas com JSON puro, sem explicações, neste formato:
-{"intencao": "...", "campos": ["..."], "trechos": ["..."], "suficiente": true}
+{"intencao": "...", "campos": ["..."], "trechos": ["..."], "suficiente": true, "agendamento_tambem": false}
 
 Regras:
 - intencao, uma entre: "saudacao" (só cumprimento, agradecimento ou despedida), "informacao" (pergunta sobre o negócio: endereço, contato, preço, serviço, horário, pagamento, política, preparo...), "agendamento" (marcar, remarcar, cancelar ou ver horários livres), "humano" (o cliente pede uma pessoa, reclama ou está insatisfeito), "fora_do_contexto" (assunto sem relação com o negócio: contas, curiosidades, outros temas).
+- Se a mensagem tiver QUALQUER pergunta sobre o negócio (endereço, preço, horário, pagamento, política...), a intenção é "informacao", mesmo que também cumprimente ou peça para marcar ("oi, qual o endereço?" é "informacao"). Se além disso o cliente quer marcar horário, use "agendamento_tambem": true (senão false).
 - campos: as chaves dos "Dados confirmados do negócio" que o cliente pediu, entre: {chaves}. Lista vazia se nenhum.
 - trechos: copie LITERALMENTE, palavra por palavra, do conhecimento acima, as partes que respondem ao cliente (cada trecho é uma cópia exata de uma parte do texto). Nunca reescreva, resuma, traduza, corrija nem junte partes diferentes. Se nada responder, lista vazia.
 - suficiente: true somente se a resposta COMPLETA ao que o cliente pediu está nos dados acima (campos cadastrados, serviços, horário ou trechos). Se faltar qualquer parte, ou o campo estiver "(não cadastrado)", false. Na dúvida, false. Para "saudacao", "agendamento", "humano" e "fora_do_contexto" use true.
@@ -92,12 +98,16 @@ class Recuperacao:
     trechos: tuple[str, ...]  # cópias exatas de partes do conhecimento
     suficiente: bool
     consumo: Consumo
+    campos_vazios: tuple[str, ...] = ()  # pedidas, mas "(não cadastrado)"
+    agendamento_tambem: bool = False  # além de informação, o cliente quer marcar
 
     @property
     def transferir(self) -> bool:
         """Decisão do código: o principal só roda com evidência validada."""
         if self.intencao in (HUMANO, FORA_DO_CONTEXTO):
             return True
+        if self.campos_vazios and not self.trechos:
+            return True  # pediu um campo sem valor no formulário e sem trecho da árvore
         if self.intencao == INFORMACAO:
             return not self.suficiente or not (self.trechos or self.campos)
         return False
@@ -130,7 +140,9 @@ def _validar_trechos(brutos: list[str], conhecimento_txt: str) -> tuple[str, ...
     achados: list[str] = []
     for bruto in brutos:
         alvo, _ = _normalizar_com_mapa(bruto)
-        if len(alvo) < TRECHO_MIN:
+        if len(alvo) < TRECHO_MIN_CARACTERES and len(alvo.split()) < TRECHO_MIN_PALAVRAS:
+            continue
+        if any(m in alvo for m in _MARCADORES_VAZIOS):
             continue
         pos = normal.find(alvo)
         if pos < 0:
@@ -143,9 +155,14 @@ def _validar_trechos(brutos: list[str], conhecimento_txt: str) -> tuple[str, ...
     return tuple(achados)
 
 
-def _lista_de_textos(valor: Any) -> list[str] | None:
-    """Lista do JSON sem os itens que não são texto; None se nem lista for."""
-    return [x for x in valor if isinstance(x, str)] if isinstance(valor, list) else None
+def _lista_de_textos(valor: Any) -> list[str]:
+    """Itens de texto de uma lista do JSON; ausente ou de outro tipo vira lista vazia."""
+    return [x for x in valor if isinstance(x, str)] if isinstance(valor, list) else []
+
+
+def _chave(texto: str) -> str:
+    """"Informação " -> "informacao"; "Fora do Contexto" -> "fora_do_contexto"."""
+    return "_".join(conhecimento.normalizar(texto.strip()).split())
 
 
 def _interpretar(bruto: str, base: Base, consumo: Consumo) -> Recuperacao:
@@ -155,26 +172,26 @@ def _interpretar(bruto: str, base: Base, consumo: Consumo) -> Recuperacao:
         raise SaidaInvalida(consumo) from None
     if not isinstance(dados, dict):
         raise SaidaInvalida(consumo)
-    intencao = dados.get("intencao")
-    campos = _lista_de_textos(dados.get("campos"))
-    trechos = _lista_de_textos(dados.get("trechos"))
-    suficiente = dados.get("suficiente")
-    if (
-        intencao not in INTENCOES or campos is None or trechos is None
-        or not isinstance(suficiente, bool)
-    ):
+    bruta = dados.get("intencao")
+    intencao = _chave(bruta) if isinstance(bruta, str) else ""
+    if intencao not in INTENCOES:
         raise SaidaInvalida(consumo)
+    suficiente = dados.get("suficiente")
     conhecidos = {c.chave for c in fatos.CAMPOS}
     pedidos: list[str] = []
-    for c in campos:
-        chave = c.strip().lower()
+    for c in _lista_de_textos(dados.get("campos")):
+        chave = _chave(c)
         if chave in conhecidos and chave not in pedidos:
             pedidos.append(chave)
-    if any(not base.fatos.get(c) for c in pedidos):  # campo pedido e "(não cadastrado)"
-        suficiente = False
+    tambem = dados.get("agendamento_tambem")
     return Recuperacao(
-        intencao, tuple(c for c in pedidos if base.fatos.get(c)),
-        _validar_trechos(trechos, base.completo), suficiente, consumo,
+        intencao,
+        tuple(c for c in pedidos if base.fatos.get(c)),
+        _validar_trechos(_lista_de_textos(dados.get("trechos")), base.completo),
+        suficiente if isinstance(suficiente, bool) else False,
+        consumo,
+        tuple(c for c in pedidos if not base.fatos.get(c)),
+        tambem if isinstance(tambem, bool) else False,
     )
 
 

@@ -102,14 +102,20 @@ chamadas de IA, em sequência:
    e a mensagem atual, e devolve em JSON a intenção (saudação, informação, agendamento, humano ou
    fora do contexto), os campos do formulário pedidos e os trechos da base que respondem.
 2. O **código** valida essa saída: trecho que não aparece literalmente no conhecimento é
-   descartado, campo desconhecido é ignorado e campo "(não cadastrado)" torna a resposta
-   insuficiente. Quem decide é o código, não o modelo: pedido de pessoa, assunto fora do negócio,
-   pergunta sem resposta nos dados ou JSON inválido (conta como falha; duas seguidas transferem)
-   não chegam ao agente principal, e a conversa vai para uma pessoa.
+   descartado, campo desconhecido é ignorado. Quem decide é o código, não o modelo: pedido de
+   pessoa, assunto fora do negócio, pergunta sem resposta nos dados ou JSON inválido (conta como
+   falha; duas seguidas transferem) não chegam ao agente principal, e a conversa vai para uma
+   pessoa. Vale para qualquer intenção: se o cliente pede um campo (por exemplo o endereço) que
+   está vazio nos Dados do negócio e o recuperador não trouxe nenhum trecho válido da árvore
+   publicada, a conversa também vai para uma pessoa, mesmo numa mensagem como "oi, qual o
+   endereço?". Se o campo está vazio mas há um trecho literal válido da árvore, esse trecho
+   serve de evidência. O valor do formulário vence quando os dois existem; o trecho da árvore é
+   o plano B. Mensagens mistas ("quero marcar e onde fica?") são tratadas como informação, e o
+   agente principal ainda recebe as ferramentas de agenda.
 3. O **agente principal** só recebe os trechos verificados, os dados confirmados e os resultados
    das ferramentas. Se a pergunta era de informação e a resposta não traz o valor exato do campo
-   pedido (endereço, telefone etc.), o código troca a resposta por uma frase-modelo com o valor
-   cadastrado.
+   pedido e **cadastrado** (endereço, telefone etc.), o código troca a resposta por uma
+   frase-modelo com o valor cadastrado (se o cliente acabou de agendar, a confirmação é mantida).
 4. Antes de enviar, a **guarda de números** confere sem chamar a IA se cada número da resposta
    (endereço, preço, horário) está nos dados do negócio, nos trechos verificados, nos resultados
    das ferramentas ou nas mensagens do cliente (as respostas do próprio bot não valem), ou se é
@@ -120,8 +126,8 @@ chamadas de IA, em sequência:
 
 **Custo e limites**: o recuperador é **uma chamada extra de IA por mensagem** (o consumo dele
 entra na soma de tokens da resposta). Como o conhecimento vai inteiro e sempre no começo do
-prompt dele, o cache do provedor o reaproveita entre mensagens. A árvore publicada e o texto
-livre vão inteiros ao recuperador: bases muito grandes (dezenas de milhares de caracteres)
+prompt dele, o cache do provedor o reaproveita entre mensagens. A árvore publicada vai
+inteira ao recuperador: bases muito grandes (dezenas de milhares de caracteres)
 encarecem cada mensagem. O prazo de 45 s, o limite de 20 respostas por hora e as palavras-chave
 de pedido de pessoa continuam valendo (o recuperador conta no prazo). Limites da guarda: só
 números e campos pedidos são conferidos; um nome de rua inventado sem dígitos ou um número que

@@ -4,12 +4,12 @@ import json
 from app.llm import Consumo, FakeLLM, RespostaLLM
 
 
-def rec(intencao="informacao", campos=(), trechos=(), suficiente=True) -> str:
-    """JSON que o recuperador devolveria."""
+def rec(intencao="informacao", campos=(), trechos=(), suficiente=True, **extra) -> str:
+    """JSON que o recuperador devolveria (`extra`: agendamento_tambem etc.)."""
     return json.dumps(
         {
             "intencao": intencao, "campos": list(campos), "trechos": list(trechos),
-            "suficiente": suficiente,
+            "suficiente": suficiente, **extra,
         },
         ensure_ascii=False,
     )

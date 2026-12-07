@@ -126,9 +126,11 @@ def _momento(agora: datetime) -> str:
 def _bloco_verificado(base: Base, rec: Recuperacao | None) -> str:
     """Trechos e campos que o código validou para esta mensagem."""
     linhas = [VERIFICADOS]
-    if rec is None or not (rec.trechos or rec.campos):
+    if rec is None or not (rec.trechos or rec.campos or rec.agendamento_tambem):
         return "\n".join([*linhas, "(nenhum)"])
     linhas += [f"- {' '.join(t.split())}" for t in rec.trechos]
+    if rec.agendamento_tambem:
+        linhas.append("O cliente também quer agendar um horário.")
     if rec.campos:
         linhas.append("Dados confirmados pedidos pelo cliente:")
         nomes = {c.chave: c.nome for c in fatos.CAMPOS}
@@ -280,12 +282,16 @@ def responder(
                     )
                 return erro()
             # 3. guardas determinísticas
-            if rec.intencao == recuperador.INFORMACAO and fundamentacao.campos_nao_respeitados(
+            if rec.campos and fundamentacao.campos_nao_respeitados(
                 texto, base.fatos, list(rec.campos)
             ):
                 log.warning("conversa %s: resposta sem o valor do campo; frase-modelo",
                             conversa.id)
-                texto = fundamentacao.frases_modelo(base.fatos, list(rec.campos))
+                texto = fundamentacao.frases_modelo(
+                    base.fatos, list(rec.campos), RESPOSTA_MAX_CARACTERES
+                )
+                if ctx.agendado is not None:  # a reserva já foi feita: não perder a confirmação
+                    texto = f"{texto} {confirmacao().texto}"
             sem = fundamentacao.numeros_sem_fundamento(
                 texto, _fontes(base, rec, msgs, momento, resultados), agora
             )

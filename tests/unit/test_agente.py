@@ -746,11 +746,69 @@ def test_resposta_sem_o_valor_do_campo_vira_frase_modelo(session, conversa):
     assert (r.falhou, r.transferir) == (False, False)
 
 
-def test_verificacao_de_campos_so_vale_para_informacao(session, conversa):
+def test_verificacao_de_campos_vale_para_qualquer_intencao(session, conversa):
     fatos.salvar(session, {"endereco": "Rua das Acácias, 120, sala 3"})
     _msg(session, conversa, "quero marcar")
     llm = _llm_roteirizado(rec("agendamento", campos=["endereco"]), _resp("Qual dia prefere?"))
-    assert _responder(session, llm, conversa).texto == "Qual dia prefere?"
+    r = _responder(session, llm, conversa)
+    assert r.texto == "Nosso endereço é Rua das Acácias, 120, sala 3."
+
+
+def test_saudacao_com_pergunta_de_endereco_nao_cadastrado_transfere(session, conversa):
+    _msg(session, conversa, "oi, qual o endereço?")
+    llm = _llm_roteirizado(rec("saudacao", campos=["endereco"]), _resp("Olá! Fica no centro."))
+    r = _responder(session, llm, conversa)
+    assert r.transferir is True and len(llm.chamadas) == 1
+
+
+def test_marcar_e_perguntar_onde_fica_vai_ao_principal_com_ferramentas(session, conversa):
+    fatos.salvar(session, {"endereco": "Rua das Acácias, 120, sala 3"})
+    _msg(session, conversa, "quero marcar e onde fica?")
+    llm = _llm_roteirizado(
+        rec("informacao", campos=["endereco"], agendamento_tambem=True),
+        _resp("Fica na Rua das Acácias, 120, sala 3. Qual dia prefere?"),
+    )
+    r = _responder(session, llm, conversa)
+    assert (r.transferir, r.falhou) == (False, False)
+    assert "Rua das Acácias, 120, sala 3. Qual dia" in r.texto
+    assert len(llm.ferramentas_vistas[1]) == 3  # o principal tem as ferramentas de agenda
+    assert "também quer agendar" in llm.chamadas[1][1]["content"]
+
+
+def test_campo_vazio_com_trecho_da_arvore_responde_pelo_trecho(session, conversa):
+    publicar_demo(session)
+    _msg(session, conversa, "onde fica?")
+    llm = _llm_roteirizado(
+        rec("informacao", campos=["endereco"], trechos=["Rua das Oliveiras, 123, Centro."]),
+        _resp("Ficamos na Rua das Oliveiras, 123, Centro."),
+    )
+    r = _responder(session, llm, conversa)
+    assert (r.texto, r.transferir) == ("Ficamos na Rua das Oliveiras, 123, Centro.", False)
+    assert "- Rua das Oliveiras, 123, Centro." in llm.chamadas[1][1]["content"]
+
+
+def test_campo_vazio_com_trecho_nao_aplica_a_verificacao_do_valor(session, conversa):
+    publicar_demo(session)
+    _msg(session, conversa, "onde fica?")
+    llm = _llm_roteirizado(
+        rec("informacao", campos=["endereco"], trechos=["Rua das Oliveiras, 123, Centro."]),
+        _resp("É na Rua das Oliveiras, 123."),
+    )
+    assert _responder(session, llm, conversa).texto == "É na Rua das Oliveiras, 123."
+
+
+def test_frase_modelo_depois_de_agendar_mantem_a_confirmacao(session, conversa, fake_cal):
+    fatos.salvar(session, {"endereco": "Rua das Acácias, 120, sala 3"})
+    _msg(session, conversa, "marca amanhã 19h e diz onde fica")
+    llm = _llm_roteirizado(
+        rec("informacao", campos=["endereco"], agendamento_tambem=True),
+        _resp(chamadas=[AGENDAR]), _resp("Marcado! Fica no centro."),
+    )
+    r = _responder(session, llm, conversa, fake_cal)
+    assert r.texto == (
+        "Nosso endereço é Rua das Acácias, 120, sala 3. "
+        "Pronto! Seu horário ficou marcado para 10/12 às 19:00."
+    )
 
 
 def test_consumo_soma_recuperador_e_principal(session, conversa):

@@ -41,13 +41,6 @@ def test_publicar_sem_rascunho_levanta(session):
     assert [n.titulo for n in conhecimento.ler(session, PUBLICADO)] == ["Antigo"]
 
 
-def test_abrir_sem_acento_e_caixa(session):
-    assert conhecimento.abrir(ARVORE, "serviços > corte").titulo == "Corte"
-    assert conhecimento.abrir(ARVORE, "SERVICOS>CORTE>infantil").conteudo == "R$ 35"
-    assert conhecimento.abrir(ARVORE, "horarios").titulo == "Horários"
-    assert conhecimento.abrir(ARVORE, "Serviços > Barba") is None
-
-
 def test_indice_e_texto_completo():
     assert conhecimento.caminhos(ARVORE) == [
         "Horários", "Horários > Sábado", "Serviços", "Serviços > Corte",
@@ -66,10 +59,10 @@ def test_anexar_cria_caminho_nos_dois(session):
     conhecimento.anexar(session, "Horários", "Fechado em feriados")
     for versao in (PUBLICADO, RASCUNHO):
         nos = conhecimento.ler(session, versao)
-        assert conhecimento.abrir(nos, "Serviços > Barba").conteudo == "R$ 30"
-        assert conhecimento.abrir(nos, "Horários").conteudo == (
-            "Seg a sex 9h às 18h\nFechado em feriados"
-        )
+        servicos = next(n for n in nos if n.titulo == "Serviços")
+        horarios = next(n for n in nos if n.titulo == "Horários")
+        assert next(f for f in servicos.filhos if f.titulo == "Barba").conteudo == "R$ 30"
+        assert horarios.conteudo == "Seg a sex 9h às 18h\nFechado em feriados"
         assert len(nos) == 2  # "serviços" casou com o existente
 
 
@@ -148,7 +141,7 @@ def test_titulo_com_separador_e_substituido_e_abre(session):
     conhecimento.substituir(session, RASCUNHO, [No("Pizza > Doce", "c", [No("A > B", "x")])])
     arvore = conhecimento.ler(session, RASCUNHO)
     assert arvore[0].titulo == "Pizza - Doce"
-    assert conhecimento.abrir(arvore, "Pizza - Doce > A - B").conteudo == "x"
+    assert arvore[0].filhos[0].titulo == "A - B" and arvore[0].filhos[0].conteudo == "x"
     linha = session.scalars(select(NoConhecimento).where(NoConhecimento.titulo == "A - B")).one()
     conhecimento.editar_no(session, linha.id, "C > D", "y")
     assert conhecimento.ler(session, RASCUNHO)[0].filhos[0].titulo == "C - D"
