@@ -12,6 +12,7 @@ from app.models import Agendamento, Cliente
 from app.services import conhecimento
 from app.services.conhecimento import No
 from app.services.ferramentas import FERRAMENTAS, Contexto, executar
+from tests.unit.horarios import gravar
 
 FUSO = ZoneInfo("America/Sao_Paulo")
 AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
@@ -19,12 +20,9 @@ TEL = "5511999990000"
 
 
 @pytest.fixture(autouse=True)
-def horario(monkeypatch):
+def horario(session, monkeypatch):
     monkeypatch.setattr(settings, "agenda_fuso", "America/Sao_Paulo")
-    monkeypatch.setattr(settings, "agenda_abre", "18:00")
-    monkeypatch.setattr(settings, "agenda_fecha", "21:00")
-    monkeypatch.setattr(settings, "agenda_dias", "0,1,2,3,4,5")
-    monkeypatch.setattr(settings, "agenda_duracao_min", 60)
+    gravar(session, abre="18:00", fecha="21:00")
 
 
 def _ctx(session, cal, agora=AGORA):
@@ -48,6 +46,30 @@ def test_schemas():
 def test_consultar_horarios(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"})
     assert r == {"data": "2026-12-10", "livres": ["18:00", "19:00", "20:00"]}
+
+
+def test_consultar_domingo_fechado_explica_o_motivo(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-13"})
+    assert r == {
+        "data": "2026-12-13",
+        "livres": [],
+        "motivo": "dia fechado",
+        "dias_abertos": ["segunda", "terça", "quarta", "quinta", "sexta", "sábado"],
+    }
+
+
+def test_consultar_dia_passado_e_fora_do_prazo(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-08"})
+    assert r["livres"] == [] and r["motivo"] == "dia passado" and "dias_abertos" not in r
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2027-06-01"})
+    assert r["motivo"] == "fora do prazo"
+
+
+def test_consultar_dia_lotado(session, fake_cal):
+    for h in (18, 19, 20):
+        _run(_ctx(session, fake_cal), "agendar", {"data_hora": f"2026-12-10T{h}:00"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"})
+    assert r == {"data": "2026-12-10", "livres": [], "motivo": "sem vagas"}
 
 
 def test_agendar_cria_evento_e_confirma(session, fake_cal):

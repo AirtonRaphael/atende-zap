@@ -6,18 +6,16 @@ import pytest
 from app.core.config import settings
 from app.integrations.calendario import FakeCalendar
 from app.services import agenda
+from tests.unit.horarios import gravar
 
 TEL = "5511999990000"
 FUSO = ZoneInfo("America/Sao_Paulo")
 
 
 @pytest.fixture(autouse=True)
-def horario(monkeypatch):
+def horario(session, monkeypatch):
     monkeypatch.setattr(settings, "agenda_fuso", "America/Sao_Paulo")
-    monkeypatch.setattr(settings, "agenda_abre", "09:00")
-    monkeypatch.setattr(settings, "agenda_fecha", "18:00")
-    monkeypatch.setattr(settings, "agenda_dias", "0,1,2,3,4,5")
-    monkeypatch.setattr(settings, "agenda_duracao_min", 60)
+    gravar(session, abre="09:00", fecha="18:00")
 
 
 def _futuro(dias=2, hora=14) -> datetime:
@@ -129,9 +127,8 @@ AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
 
 
 @pytest.fixture()
-def noite(monkeypatch):
-    monkeypatch.setattr(settings, "agenda_abre", "18:00")
-    monkeypatch.setattr(settings, "agenda_fecha", "21:00")
+def noite(session):
+    gravar(session, abre="18:00", fecha="21:00")
 
 
 @pytest.mark.parametrize(

@@ -16,8 +16,14 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient, CalendarError
 from app.llm import ChamadaFerramenta
-from app.services import conhecimento
-from app.services.agenda import HorarioIndisponivel, HorarioInvalido, agendar, horarios_livres
+from app.services import conhecimento, horario
+from app.services.agenda import (
+    HorarioIndisponivel,
+    HorarioInvalido,
+    agendar,
+    horarios_livres,
+    motivo_sem_horarios,
+)
 
 log = logging.getLogger(__name__)
 
@@ -104,7 +110,15 @@ def _consultar(ctx: Contexto, args: dict) -> dict:
     except ValueError:
         raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
     livres = horarios_livres(ctx.session, ctx.calendario, dia, agora=ctx.agora)
-    return {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
+    resposta: dict = {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
+    if not livres:
+        # sem isto o modelo vê só "[]" e diz "verifiquei e não há horários" até para dia fechado
+        motivo = motivo_sem_horarios(ctx.session, ctx.calendario, dia, ctx.agora)
+        resposta["motivo"] = motivo or "sem vagas"
+        if motivo == "dia fechado":
+            abertos = horario.obter(ctx.session).abertos()
+            resposta["dias_abertos"] = [horario.NOMES_DIAS[d] for d in abertos]
+    return resposta
 
 
 def _agendar(ctx: Contexto, args: dict) -> dict:

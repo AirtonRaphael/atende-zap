@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.core.cripto import ChaveAusente, SegredoIlegivel, cifrar, decifrar
 from app.models.configuracao import Configuracao
+from app.services import horario
 
 
 class ChaveDoNovoProvedor(ValueError):
@@ -35,6 +36,8 @@ def obter(session: Session) -> Configuracao:
             id=1,
             negocio_nome="Meu negócio",
             whatsapp_verify_token=secrets.token_urlsafe(18),
+            horario_json=horario.padrao_json(),
+            agenda_duracao_min=horario.padrao_duracao(),
         )
         session.add(cfg)
         try:

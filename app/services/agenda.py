@@ -1,5 +1,5 @@
 """Agendamento: valida o horário, checa conflito local e no provedor, cria o evento."""
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient
 from app.models import Agendamento, Cliente
+from app.services import horario
 from app.services.clientes import obter_cliente
 
 STATUS_CONFIRMADO = "confirmado"
@@ -48,14 +49,15 @@ def agendar(
         raise HorarioInvalido("Informe o horário com fuso (ex.: 2026-12-10T19:00:00-03:00)")
     agora = agora or datetime.now(UTC)
     inicio = inicio.astimezone(UTC)
-    fim = inicio + timedelta(minutes=duracao_min or settings.agenda_duracao_min)
+    expediente = horario.obter(session)
+    fim = inicio + timedelta(minutes=duracao_min or expediente.duracao_min)
 
     if inicio <= agora:
         raise HorarioInvalido("Horário no passado")
     if inicio > agora + timedelta(days=settings.agenda_max_dias):
         raise HorarioInvalido(f"Só agendamos até {settings.agenda_max_dias} dias à frente")
 
-    if not _no_horario_de_atendimento(inicio, fim):
+    if not _no_horario_de_atendimento(expediente, inicio, fim):
         raise HorarioInvalido("Fora do horário de atendimento")
 
     # banco primeiro: barato e pega reservas que o provedor ainda não refletiu
@@ -83,26 +85,20 @@ def agendar(
     return agendamento, cliente
 
 
-def _hora(valor: str) -> time:
-    h, m = valor.strip().split(":")
-    return time(int(h), int(m))
-
-
-def _dias_abertos() -> set[int]:
-    return {int(d) for d in settings.agenda_dias.split(",") if d.strip()}
-
-
-def _no_horario_de_atendimento(inicio: datetime, fim: datetime) -> bool:
+def _no_horario_de_atendimento(
+    expediente: horario.Horario, inicio: datetime, fim: datetime
+) -> bool:
     """Dia aberto, dentro de [abre, fecha] e alinhado à grade que `horarios_livres` oferece."""
     fuso = ZoneInfo(settings.agenda_fuso)
     local = inicio.astimezone(fuso)
-    if local.weekday() not in _dias_abertos():
+    janela = expediente.dias.get(local.weekday())
+    if janela is None:
         return False
-    abre = datetime.combine(local.date(), _hora(settings.agenda_abre), tzinfo=fuso)
-    fecha = datetime.combine(local.date(), _hora(settings.agenda_fecha), tzinfo=fuso)
+    abre = datetime.combine(local.date(), janela[0], tzinfo=fuso)
+    fecha = datetime.combine(local.date(), janela[1], tzinfo=fuso)
     if local < abre or fim.astimezone(fuso) > fecha:
         return False
-    passo = timedelta(minutes=settings.agenda_duracao_min)
+    passo = timedelta(minutes=expediente.duracao_min)
     return (local - abre) % passo == timedelta(0)
 
 
@@ -115,16 +111,14 @@ def horarios_livres(
     """Inícios livres do dia (no fuso da agenda), de passo `agenda_duracao_min`."""
     fuso = ZoneInfo(settings.agenda_fuso)
     agora = (agora or datetime.now(UTC)).astimezone(fuso)
-    if (
-        dia.weekday() not in _dias_abertos()
-        or dia < agora.date()
-        or dia > (agora + timedelta(days=settings.agenda_max_dias)).date()
-    ):
+    expediente = horario.obter(session)
+    janela = expediente.dias.get(dia.weekday())
+    if janela is None or _fora_da_janela_de_datas(dia, agora):
         return []
 
-    passo = timedelta(minutes=settings.agenda_duracao_min)
-    fecha = datetime.combine(dia, _hora(settings.agenda_fecha), tzinfo=fuso)
-    inicio = datetime.combine(dia, _hora(settings.agenda_abre), tzinfo=fuso)
+    passo = timedelta(minutes=expediente.duracao_min)
+    fecha = datetime.combine(dia, janela[1], tzinfo=fuso)
+    inicio = datetime.combine(dia, janela[0], tzinfo=fuso)
     livres: list[datetime] = []
     while inicio + passo <= fecha:
         fim = inicio + passo
@@ -136,6 +130,26 @@ def horarios_livres(
             livres.append(inicio)
         inicio = fim
     return livres
+
+
+def _fora_da_janela_de_datas(dia: date, agora: datetime) -> bool:
+    return dia < agora.date() or dia > (agora + timedelta(days=settings.agenda_max_dias)).date()
+
+
+def motivo_sem_horarios(
+    session: Session, calendario: CalendarClient, dia: date, agora: datetime | None = None
+) -> str | None:
+    """Por que `horarios_livres` não tem nada no dia: "dia passado", "dia fechado",
+    "fora do prazo", "sem vagas"; None se há horários livres."""
+    fuso = ZoneInfo(settings.agenda_fuso)
+    agora = (agora or datetime.now(UTC)).astimezone(fuso)
+    if dia < agora.date():
+        return "dia passado"
+    if horario.obter(session).dias.get(dia.weekday()) is None:
+        return "dia fechado"
+    if _fora_da_janela_de_datas(dia, agora):
+        return "fora do prazo"
+    return None if horarios_livres(session, calendario, dia, agora) else "sem vagas"
 
 
 def listar(

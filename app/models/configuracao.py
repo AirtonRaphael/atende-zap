@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, Text, func
+from sqlalchemy import Boolean, DateTime, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -25,6 +25,9 @@ class Configuracao(Base):
     llm_chave_cifrada: Mapped[str] = mapped_column(Text, default="")
     informacoes_texto: Mapped[str] = mapped_column(Text, default="")
     arvore_editada: Mapped[bool] = mapped_column(Boolean, default=False)
+    # {"0": ["09:00","18:00"], ..., "6": null}: segunda=0 ... domingo=6; null = fechado
+    horario_json: Mapped[str] = mapped_column(Text, default="", server_default="")
+    agenda_duracao_min: Mapped[int] = mapped_column(Integer, default=60, server_default="60")
     atualizada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
