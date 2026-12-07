@@ -70,7 +70,7 @@ def _duracao(valor: object) -> int:
 
 
 def salvar_lista(session: Session, itens: list[dict]) -> list[Servico]:
-    """Substitui o catálogo (commit único), na ordem recebida. Cada item tem `nome`, `preco`
+    """Substitui o catálogo (a rota confirma), na ordem recebida. Cada item tem `nome`, `preco`
     (vazio = sob consulta), `duracao_min`, `descricao` e `ativo`. Levanta `ServicosInvalidos`
     sem gravar nada."""
     if len(itens) > MAXIMO:
@@ -113,7 +113,6 @@ def salvar_lista(session: Session, itens: list[dict]) -> list[Servico]:
         )
     session.execute(delete(Servico))
     session.add_all(novos)
-    session.commit()
     return novos
 
 

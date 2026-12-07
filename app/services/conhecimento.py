@@ -87,7 +87,6 @@ def substituir(session: Session, versao: str, nos: list[No]) -> None:
     _gravar(session, versao, nos, None)
     if versao == RASCUNHO:  # nova organização: edições manuais anteriores já entraram nela
         configuracao.obter(session).arvore_editada = False
-    session.commit()
 
 
 def publicar(session: Session) -> None:
@@ -105,7 +104,6 @@ def publicar(session: Session) -> None:
     session.expire_all()
     for linha in rascunho:
         linha.versao = PUBLICADO
-    session.commit()
 
 
 def editar_no(session: Session, no_id: int, titulo: str, conteudo: str) -> None:
@@ -118,7 +116,6 @@ def editar_no(session: Session, no_id: int, titulo: str, conteudo: str) -> None:
     linha.titulo = novo_titulo
     linha.conteudo = conteudo
     configuracao.obter(session).arvore_editada = True
-    session.commit()
 
 
 def caminhos(nos: list[No], prefixo: str = "") -> list[str]:
@@ -183,9 +180,9 @@ def _anexar_na_versao(session: Session, versao: str, partes: list[str], texto: s
     linha.conteudo = f"{linha.conteudo}\n{texto}" if linha.conteudo else texto
 
 
-def anexar(session: Session, caminho: str, texto: str, commit: bool = True) -> None:
+def anexar(session: Session, caminho: str, texto: str) -> None:
     """Acrescenta `texto` ao nó do caminho, criando os que faltam, no publicado e no
-    rascunho (se houver um). Com `commit=False` quem chama confirma a transação."""
+    rascunho (se houver um). Quem chama confirma a transação."""
     partes = _partes(caminho)
     if not partes or len(partes) > PROFUNDIDADE_MAX:
         raise ValueError("Caminho inválido.")
@@ -194,5 +191,3 @@ def anexar(session: Session, caminho: str, texto: str, commit: bool = True) -> N
         versoes.append(RASCUNHO)
     for versao in versoes:
         _anexar_na_versao(session, versao, partes, texto)
-    if commit:
-        session.commit()

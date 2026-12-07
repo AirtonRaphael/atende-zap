@@ -220,22 +220,21 @@ def test_devolver_redireciona_com_aviso(client, session):
     assert "<script>" not in html.split("<main")[1].split("<script")[0]
 
 
-def test_aprovar_e_atomico_se_a_gravacao_falha(session, monkeypatch):
+def test_aprovar_e_atomico_se_o_commit_da_rota_falha(session, monkeypatch):
+    """aprovar() não confirma: é a rota que faz um único commit. Se ele falhar
+    (ex.: erro de banco), árvore, texto livre e status voltam juntos, nada fica pela metade."""
     conv = _conversa(session)
     a = _pendente(session, conv)
     aid = a.id
-    cfg = configuracao.obter(session)
+
+    aprendizado.aprovar(session, aid, a.pergunta, a.resposta, a.caminho_sugerido)
     real_commit = session.commit
-
-    def commit_falha_depois_do_texto():
-        if cfg.informacoes_texto:  # a árvore já foi escrita; falha no passo final
-            raise RuntimeError("falha no commit")
-        real_commit()
-
-    monkeypatch.setattr(session, "commit", commit_falha_depois_do_texto)
+    monkeypatch.setattr(session, "commit", lambda: (_ for _ in ()).throw(RuntimeError("falha")))
     with pytest.raises(RuntimeError):
-        aprendizado.aprovar(session, aid, a.pergunta, a.resposta, a.caminho_sugerido)
+        session.commit()
     monkeypatch.setattr(session, "commit", real_commit)
+    session.rollback()
+
     assert conhecimento.ler(session, PUBLICADO) == []
     assert session.get(Aprendizado, aid).status == "pendente"
     assert configuracao.obter(session).informacoes_texto == ""

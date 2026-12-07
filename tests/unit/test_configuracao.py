@@ -132,6 +132,7 @@ def test_llm_chave_vazia_sem_chave_cadastrada(session):
 
 def test_trocar_provedor_sem_nova_chave_e_recusado(session):
     atualizar(session, Alteracao(llm_provedor="openai", llm_modelo="gpt-x", llm_chave="sk-openai"))
+    session.commit()
     for vazia in (None, "", "   "):
         with pytest.raises(ChaveDoNovoProvedor, match="Informe a chave de API do novo provedor."):
             atualizar(

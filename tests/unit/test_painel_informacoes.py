@@ -49,7 +49,9 @@ def _titulos(session, versao):
 def test_tela_mostra_texto_rascunho_e_publicado(client, session):
     _salvar_texto(session)
     conhecimento.substituir(session, PUBLICADO, [No("Publicado X", "c1")])
+    session.commit()
     conhecimento.substituir(session, RASCUNHO, [No("Rascunho Y", "c2")])
+    session.commit()
     html = client.get(INFO, auth=AUTH).text
     assert "Corte R$ 120." in html  # texto livre na caixa
     assert "Rascunho Y" in html and "Publicado X" in html
@@ -58,6 +60,7 @@ def test_tela_mostra_texto_rascunho_e_publicado(client, session):
 
 def test_tela_sem_rascunho_nao_mostra_publicar(client, session):
     conhecimento.substituir(session, PUBLICADO, [No("Publicado X", "c1")])
+    session.commit()
     html = client.get(INFO, auth=AUTH).text
     assert "Publicado X" in html
     assert INFO + "/publicar" not in html
@@ -101,8 +104,10 @@ def test_organizar_salva_o_texto_enviado_junto(client, session, org):
 def test_organizar_editada_sem_confirmar_pede_confirmacao(client, session, org):
     _salvar_texto(session)
     conhecimento.substituir(session, RASCUNHO, [No("Manual", "x")])
+    session.commit()
     no_id = conhecimento.ler(session, RASCUNHO)[0].id
     conhecimento.editar_no(session, no_id, "Manual", "editado")
+    session.commit()
     r = client.post(INFO + "/organizar", data={}, auth=AUTH)
     assert r.status_code == 200 and 'name="confirmar"' in r.text
     assert "edições" in r.text
@@ -113,7 +118,9 @@ def test_organizar_editada_sem_confirmar_pede_confirmacao(client, session, org):
 def test_organizar_editada_com_confirmar_substitui(client, session, org):
     _salvar_texto(session)
     conhecimento.substituir(session, RASCUNHO, [No("Manual", "x")])
+    session.commit()
     conhecimento.editar_no(session, conhecimento.ler(session, RASCUNHO)[0].id, "Manual", "e")
+    session.commit()
     r = client.post(INFO + "/organizar", data={"confirmar": "1"}, auth=AUTH)
     assert r.status_code == 200 and len(org.chamadas) == 1
     assert _titulos(session, RASCUNHO) == ["Preços", "Horário"]
@@ -132,6 +139,7 @@ def test_organizar_editada_com_confirmar_substitui(client, session, org):
 def test_organizar_com_erro_nao_substitui_nada(client, session, resposta, esperado):
     _salvar_texto(session)
     conhecimento.substituir(session, RASCUNHO, [No("Antigo", "a")])
+    session.commit()
     llm = FakeLLM([resposta])
     fastapi_app.dependency_overrides[get_llm_organizador] = lambda: llm
     r = client.post(INFO + "/organizar", data={}, auth=AUTH)
@@ -148,7 +156,9 @@ def test_organizar_texto_vazio_da_mensagem(client, session, org):
 
 def test_publicar_troca_a_versao(client, session):
     conhecimento.substituir(session, PUBLICADO, [No("Antigo")])
+    session.commit()
     conhecimento.substituir(session, RASCUNHO, [No("Novo")])
+    session.commit()
     r = client.post(INFO + "/publicar", auth=AUTH, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == INFO + "?msg=publicado"
     assert _titulos(session, PUBLICADO) == ["Novo"] and _titulos(session, RASCUNHO) == []
@@ -157,6 +167,7 @@ def test_publicar_troca_a_versao(client, session):
 
 def test_publicar_sem_rascunho_da_aviso(client, session):
     conhecimento.substituir(session, PUBLICADO, [No("Antigo")])
+    session.commit()
     r = client.post(INFO + "/publicar", auth=AUTH)
     assert r.status_code == 200 and "Não há rascunho" in r.text
     assert _titulos(session, PUBLICADO) == ["Antigo"]
@@ -164,6 +175,7 @@ def test_publicar_sem_rascunho_da_aviso(client, session):
 
 def test_editar_no_do_rascunho(client, session):
     conhecimento.substituir(session, RASCUNHO, [No("A", "a")])
+    session.commit()
     no_id = conhecimento.ler(session, RASCUNHO)[0].id
     r = client.post(
         f"{INFO}/nos/{no_id}", data={"titulo": "B", "conteudo": "bb"}, auth=AUTH,
@@ -178,6 +190,7 @@ def test_editar_no_do_rascunho(client, session):
 
 def test_editar_no_com_titulo_vazio_mostra_mensagem(client, session):
     conhecimento.substituir(session, RASCUNHO, [No("A", "a")])
+    session.commit()
     no_id = conhecimento.ler(session, RASCUNHO)[0].id
     r = client.post(f"{INFO}/nos/{no_id}", data={"titulo": "  ", "conteudo": "x"}, auth=AUTH)
     assert r.status_code == 200 and "não pode ficar vazio" in r.text
@@ -187,6 +200,7 @@ def test_editar_no_com_titulo_vazio_mostra_mensagem(client, session):
 
 def test_editar_no_publicado_ou_inexistente_da_mensagem(client, session):
     conhecimento.substituir(session, PUBLICADO, [No("P", "p")])
+    session.commit()
     pub_id = conhecimento.ler(session, PUBLICADO)[0].id
     for no_id in (pub_id, 9999):
         r = client.post(f"{INFO}/nos/{no_id}", data={"titulo": "X", "conteudo": "y"}, auth=AUTH)

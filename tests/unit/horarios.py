@@ -13,3 +13,4 @@ def gravar(
     dias: tuple[int, ...] = SEG_A_SAB,
 ) -> None:
     horario.salvar(session, {d: ((abre, fecha) if d in dias else None) for d in range(7)})
+    session.commit()

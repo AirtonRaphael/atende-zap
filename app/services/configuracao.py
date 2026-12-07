@@ -79,9 +79,7 @@ def atualizar(session: Session, alt: Alteracao) -> Configuracao:
         if alt.llm_chave and alt.llm_chave.strip():
             cfg.llm_chave_cifrada = cifrar(alt.llm_chave.strip())
     except ChaveAusente:
-        session.rollback()  # não deixa os campos não secretos pela metade
-        raise
-    session.commit()
+        raise  # nada foi confirmado: a rota não chama commit() quando isto propaga
     return cfg
 
 

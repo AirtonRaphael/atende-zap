@@ -35,6 +35,7 @@ def _configurar(session):
         session,
         Alteracao(whatsapp_token="EAAsegredo123", whatsapp_phone_number_id="111"),
     )
+    session.commit()
 
 
 def _conversa(client, wa_id="w1", texto="que horas abre?"):

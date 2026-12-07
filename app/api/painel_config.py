@@ -351,8 +351,7 @@ def _salvar_texto(session: Session, form: dict[str, str]) -> str | None:
     if len(texto) > TEXTO_MAX:
         return f"O texto passa de {TEXTO_MAX} caracteres. Reduza e tente de novo."
     configuracao.obter(session).informacoes_texto = texto
-    session.commit()
-    return None
+    return None  # quem chama confirma a transação
 
 
 @router.post("/informacoes", response_model=None)
@@ -361,6 +360,7 @@ def salvar_informacoes(
 ) -> HTMLResponse | RedirectResponse:
     if (erro := _salvar_texto(session, form)) is not None:
         return _pagina(request, session, "informacoes", erro=erro, form=form)
+    session.commit()
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=salvo", status.HTTP_303_SEE_OTHER
     )
@@ -383,6 +383,7 @@ def salvar_horario(
     except horario.HorarioInvalidoConfig as e:  # mensagens fixas do serviço
         erro = str(e)
     else:
+        session.commit()
         return RedirectResponse(
             "/painel/configuracoes/dados?msg=horario_salvo", status.HTTP_303_SEE_OTHER
         )
@@ -397,6 +398,7 @@ def salvar_fatos(
         fatos.salvar(session, {c.chave: form.get(f"fato_{c.chave}", "") for c in fatos.CAMPOS})
     except fatos.FatosInvalidos as e:  # mensagens fixas do serviço
         return _pagina(request, session, "dados", erro=str(e), status_code=422, form=form)
+    session.commit()
     return RedirectResponse(
         "/painel/configuracoes/dados?msg=fatos_salvos", status.HTTP_303_SEE_OTHER
     )
@@ -419,6 +421,7 @@ def salvar_servicos(
         servicos.salvar_lista(session, itens)
     except servicos.ServicosInvalidos as e:  # mensagens fixas do serviço
         return _pagina(request, session, "dados", erro=str(e), status_code=422, form=form)
+    session.commit()
     return RedirectResponse(
         "/painel/configuracoes/dados?msg=servicos_salvos", status.HTTP_303_SEE_OTHER
     )
@@ -433,6 +436,7 @@ def organizar_informacoes(
 ) -> HTMLResponse:
     if (erro := _salvar_texto(session, form)) is not None:
         return _pagina(request, session, "informacoes", erro=erro, form=form)
+    session.commit()  # grava o texto já aqui: o pedido de confirmação abaixo pode interromper
     cfg = configuracao.obter(session)
     if cfg.arvore_editada and form.get("confirmar") != "1":
         return _pagina(request, session, "informacoes", confirmar=True)
@@ -444,6 +448,7 @@ def organizar_informacoes(
         return _pagina(
             request, session, "informacoes", erro="Não foi possível organizar. " + _erro_ia(e)
         )
+    session.commit()  # rascunho organizado
     return _pagina(
         request,
         session,
@@ -464,6 +469,7 @@ def editar_no(
         )
     except ValueError as e:
         return _pagina(request, session, "informacoes", erro=str(e))
+    session.commit()
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=no_salvo", status.HTTP_303_SEE_OTHER
     )
@@ -475,6 +481,7 @@ def publicar(request: Request, session: SessionDep) -> HTMLResponse | RedirectRe
         conhecimento.publicar(session)
     except SemRascunho as e:
         return _pagina(request, session, "informacoes", erro=str(e))
+    session.commit()
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=publicado", status.HTTP_303_SEE_OTHER
     )
@@ -506,6 +513,7 @@ def aprovar_aprendizado(
         return _pagina(
             request, session, "aprendizados", erro=str(e), status_code=422, editados=editados
         )
+    session.commit()
     return RedirectResponse(f"{_VOLTAR}?msg=aprovado", status.HTTP_303_SEE_OTHER)
 
 
@@ -517,6 +525,7 @@ def descartar_aprendizado(
         aprendizado.descartar(session, aprendizado_id)
     except ValueError as e:
         return _pagina(request, session, "aprendizados", erro=str(e), status_code=422)
+    session.commit()
     return RedirectResponse(f"{_VOLTAR}?msg=descartado", status.HTTP_303_SEE_OTHER)
 
 
@@ -549,4 +558,5 @@ def salvar_aba(
         return _pagina(request, session, aba, erro=str(e), form=valores)
     except ChaveAusente:
         return _pagina(request, session, aba, erro="Defina CONFIG_CHAVE no .env e reinicie a API.")
+    session.commit()
     return RedirectResponse(f"/painel/configuracoes/{aba}?msg=salvo", status.HTTP_303_SEE_OTHER)

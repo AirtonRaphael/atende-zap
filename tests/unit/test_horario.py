@@ -51,6 +51,7 @@ def test_salvar_e_obter(session):
         session,
         _dias(d0=("09:00", "18:00"), d5=("09:00", "13:00")),
     )
+    session.commit()
     session.expire_all()
     h = horario.obter(session)
     assert h == Horario(

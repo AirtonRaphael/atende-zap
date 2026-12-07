@@ -58,6 +58,7 @@ def test_verificar_token_certo(client, session):
 
 def test_validar_assinatura_bytes_exatos(client, session):
     atualizar(session, Alteracao(whatsapp_app_secret="s"))
+    session.commit()
     corpo = '{"entry":  [ {"x": "ação"} ]}'.encode()
     r = client.post(
         "/whatsapp/webhook/validar",
@@ -78,6 +79,7 @@ def test_validar_assinatura_bytes_exatos(client, session):
 def test_validar_devolve_atendente_e_painel(client, session, monkeypatch):
     monkeypatch.setattr(settings, "painel_url", "http://painel")
     atualizar(session, Alteracao(atendente_telefone="5511999990000", whatsapp_app_secret="s"))
+    session.commit()
     r = client.post("/whatsapp/webhook/validar", content=b"{}")
     j = r.json()
     assert j["valida"] is False
@@ -87,6 +89,7 @@ def test_validar_devolve_atendente_e_painel(client, session, monkeypatch):
 
 def test_validar_segredo_ilegivel_nao_quebra(client, session, monkeypatch):
     atualizar(session, Alteracao(whatsapp_app_secret="s"))
+    session.commit()
     monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
     corpo = b"{}"
     r = client.post(
@@ -100,6 +103,7 @@ def test_enviar_monta_chamada_da_meta(client, session):
         session,
         Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"),
     )
+    session.commit()
     vistos = []
 
     def handler(req: httpx.Request) -> httpx.Response:
@@ -122,6 +126,7 @@ def test_enviar_monta_chamada_da_meta(client, session):
 
 def test_enviar_token_vencido(client, session):
     atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    session.commit()
     _meta(lambda req: httpx.Response(401, json={"error": {"code": 190, "message": "x"}}))
     r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
     assert r.status_code == 502
@@ -130,6 +135,7 @@ def test_enviar_token_vencido(client, session):
 
 def test_enviar_codigo_desconhecido(client, session):
     atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    session.commit()
     _meta(lambda req: httpx.Response(400, json={"error": {"code": 999}}))
     r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
     assert r.status_code == 502 and r.json() == {"erro": "Erro da Meta (999)"}
@@ -142,6 +148,7 @@ def test_enviar_sem_configuracao(client):
 
 def test_enviar_segredo_ilegivel_tem_mensagem_propria(client, session, monkeypatch):
     atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    session.commit()
     monkeypatch.setattr(settings, "config_chave", Fernet.generate_key().decode())
     r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
     assert r.status_code == 502
@@ -150,6 +157,7 @@ def test_enviar_segredo_ilegivel_tem_mensagem_propria(client, session, monkeypat
 
 def test_enviar_sem_config_chave_com_token_guardado(client, session, monkeypatch):
     atualizar(session, Alteracao(whatsapp_phone_number_id="123", whatsapp_token="EAA1"))
+    session.commit()
     monkeypatch.setattr(settings, "config_chave", "")
     r = client.post("/whatsapp/enviar", json={"telefone": "5511999990000", "texto": "oi"})
     assert r.status_code == 502 and "ilegível" in r.json()["erro"]

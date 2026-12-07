@@ -62,6 +62,7 @@ def test_servicos_tem_tres_linhas_vazias_alem_das_existentes(client, session):
     html = client.get(DADOS, auth=AUTH).text
     assert html.count('name="s_nome_') == 3
     servicos.salvar_lista(session, [{"nome": "Limpeza de pele", "preco": "120", "duracao_min": 60}])
+    session.commit()
     html = client.get(DADOS, auth=AUTH).text
     assert html.count('name="s_nome_') == 4
     assert 'value="Limpeza de pele"' in html and 'value="120,00"' in html
@@ -89,6 +90,7 @@ def test_salvar_fatos(client, session):
 
 def test_fatos_invalido_nao_grava_e_preserva_digitado(client, session):
     fatos.salvar(session, {"endereco": "Rua Velha"})
+    session.commit()
     r = client.post(
         FATOS, data=_form_fatos(endereco="Rua Nova, <b>9", site="www.sem-esquema.com"),
         auth=AUTH,
@@ -126,6 +128,7 @@ def test_apagar_o_nome_remove_o_servico(client, session):
     servicos.salvar_lista(session, [
         {"nome": "A", "duracao_min": 30}, {"nome": "B", "duracao_min": 30},
     ])
+    session.commit()
     r = client.post(
         SERVICOS,
         data=_form_servicos({"nome": "", "duracao": "30"}, {"nome": "B", "duracao": "30"}),
@@ -138,6 +141,7 @@ def test_apagar_o_nome_remove_o_servico(client, session):
 
 def test_servicos_invalido_preserva_o_digitado(client, session):
     servicos.salvar_lista(session, [{"nome": "Existente", "duracao_min": 30}])
+    session.commit()
     r = client.post(
         SERVICOS,
         data=_form_servicos({"nome": "Novo <i>", "preco": "abc", "duracao": "60", "desc": "d"}),
@@ -168,6 +172,7 @@ def test_servicos_nome_repetido(client):
 
 def test_formulario_vazio_apaga_todos_os_servicos(client, session):
     servicos.salvar_lista(session, [{"nome": "A", "duracao_min": 30}])
+    session.commit()
     r = client.post(SERVICOS, data=_form_servicos({"nome": ""}), auth=AUTH,
                     follow_redirects=False)
     assert r.status_code == 303

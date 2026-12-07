@@ -114,7 +114,6 @@ def gerar_ao_devolver(session: Session, llm: LLM, conversa: Conversa) -> int:
             conversa_id=conversa.id, pergunta=pergunta, resposta=resposta,
             caminho_sugerido=caminho, status=PENDENTE,
         ))
-    session.commit()
     return len(pares)
 
 
@@ -155,17 +154,12 @@ def aprovar(
             f"O texto das informações passaria de {TEXTO_MAX} caracteres. "
             "Reduza o texto em Informações antes de aprovar."
         )
-    try:  # um único commit: árvore, texto livre e status juntos ou nada
-        conhecimento.anexar(session, caminho, par, commit=False)
-        cfg.informacoes_texto = novo
-        a.pergunta, a.resposta, a.caminho_sugerido = pergunta, resposta, caminho
-        a.status = APROVADO
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
+    # árvore, texto livre e status: um único commit na rota, juntos ou nada
+    conhecimento.anexar(session, caminho, par)
+    cfg.informacoes_texto = novo
+    a.pergunta, a.resposta, a.caminho_sugerido = pergunta, resposta, caminho
+    a.status = APROVADO
 
 
 def descartar(session: Session, aprendizado_id: int) -> None:
     _pendente(session, aprendizado_id).status = DESCARTADO
-    session.commit()

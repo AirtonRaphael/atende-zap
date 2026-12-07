@@ -81,7 +81,7 @@ def obter(session: Session) -> Horario:
 def salvar(
     session: Session, dias: dict[int, tuple[str | time, str | time] | None]
 ) -> Horario:
-    """Valida e grava (commit único). Levanta `HorarioInvalidoConfig` sem gravar nada."""
+    """Valida e grava (a rota confirma). Levanta `HorarioInvalidoConfig` sem gravar nada."""
     from app.services import configuracao
 
     limpo: dict[int, tuple[time, time] | None] = {}
@@ -100,7 +100,6 @@ def salvar(
         raise HorarioInvalidoConfig("Marque ao menos um dia como aberto.")
     cfg = configuracao.obter(session)
     cfg.horario_json = _serializar(limpo)
-    session.commit()
     return Horario(dias=limpo)
 
 

@@ -37,6 +37,7 @@ def _configurar(session):
             whatsapp_waba_id="222",
         ),
     )
+    session.commit()
 
 
 @pytest.mark.parametrize(
@@ -58,6 +59,7 @@ def test_pagina_exige_login(client, metodo, rota):
 def test_pagina_mostra_mascara_e_nao_o_segredo(client, session):
     _configurar(session)
     atualizar(session, Alteracao(whatsapp_app_secret="appsecretXYZ9"))
+    session.commit()
     html = client.get(WA, auth=AUTH).text
     assert "…o123" in html and "…XYZ9" in html
     assert "EAAsegredo123" not in html and "appsecretXYZ9" not in html
@@ -114,6 +116,7 @@ def test_salvar_uma_aba_nao_apaga_campos_das_outras(client, session):
         Alteracao(negocio_nome="Loja", atendente_telefone="5511988887777",
                   llm_provedor="anthropic", llm_modelo="claude-haiku-5-5", llm_chave="sk-ant-x"),
     )
+    session.commit()
     for rota, dados in (
         (NEG, {"negocio_nome": "Outra"}),
         (WA, {"whatsapp_phone_number_id": "333"}),
@@ -161,6 +164,7 @@ def test_negocio_nao_tem_campos_de_horario(client):
 
 def test_salvar_sem_config_chave_mostra_aviso_e_nao_grava(client, session, monkeypatch):
     atualizar(session, Alteracao(whatsapp_phone_number_id="111"))
+    session.commit()
     monkeypatch.setattr(settings, "config_chave", "")
     r = client.post(
         WA, data={"whatsapp_phone_number_id": "222", "whatsapp_token": "EAAx"}, auth=AUTH
@@ -242,6 +246,7 @@ def test_ativar_recebimento(client, session):
 
 def test_ativar_sem_waba_id(client, session):
     atualizar(session, Alteracao(whatsapp_token="EAA1", whatsapp_phone_number_id="111"))
+    session.commit()
     r = client.post(URL + "/ativar", auth=AUTH)
     assert r.status_code == 200 and "WABA" in r.text
 
@@ -311,6 +316,7 @@ def test_get_com_origin_de_fora_nao_e_barrado(client):
 
 def test_token_colado_no_campo_de_id_e_rejeitado(client, session):
     atualizar(session, Alteracao(whatsapp_waba_id="777", whatsapp_phone_number_id="111"))
+    session.commit()
     r = client.post(
         WA,
         data={"whatsapp_waba_id": "888", "whatsapp_phone_number_id": "EAAG" + "x" * 150},
@@ -337,6 +343,7 @@ def test_token_colado_no_campo_de_id_e_rejeitado(client, session):
 )
 def test_campos_invalidos_nao_gravam(client, session, rota, campos):
     atualizar(session, Alteracao(negocio_nome="Antigo"))
+    session.commit()
     r = client.post(rota, data=campos, auth=AUTH)
     assert r.status_code == 200 and 'role="alert"' in r.text
     session.expire_all()
@@ -397,6 +404,7 @@ def _ia(session, **kw):
         "llm_chave": "sk-ant-segredo9876",
     }
     atualizar(session, Alteracao(**{**base, **kw}))
+    session.commit()
 
 
 def test_salvar_ia_cifra_chave_e_nao_mostra_no_html(client, session):
@@ -448,6 +456,7 @@ def test_salvar_ia_sem_chave_mantem_a_atual(client, session):
 )
 def test_ia_invalida_da_erro_e_nao_grava(client, session, campos):
     atualizar(session, Alteracao(negocio_nome="Antigo"))
+    session.commit()
     r = client.post(IA, data={"llm_chave": "sk-nao-grava", **campos}, auth=AUTH)
     assert r.status_code == 200 and 'role="alert"' in r.text
     assert "sk-nao-grava" not in r.text

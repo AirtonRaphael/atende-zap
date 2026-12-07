@@ -96,11 +96,10 @@ def _limpar(campo: Campo, valor: str) -> str:
 
 
 def salvar(session: Session, valores: dict[str, str]) -> dict[str, str]:
-    """Valida e grava todos os campos (commit único); ausentes ficam vazios.
+    """Valida e grava todos os campos (a rota confirma); ausentes ficam vazios.
     Levanta `FatosInvalidos` sem gravar nada."""
     limpo = {c.chave: _limpar(c, valores.get(c.chave, "")) for c in CAMPOS}
     configuracao.obter(session).fatos_json = json.dumps(limpo, ensure_ascii=False)
-    session.commit()
     return limpo
 
 
