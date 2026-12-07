@@ -29,12 +29,13 @@ router = APIRouter(
     dependencies=[Depends(exigir_admin), Depends(proteger_csrf)],
 )
 SessionDep = Annotated[Session, Depends(get_session)]
+UsuarioDep = Annotated[Usuario, Depends(exigir_admin)]
 
 STATUS_OPCOES = [s.value for s in StatusTenant]
 
 
 @router.get("", response_class=HTMLResponse)
-def dashboard(request: Request, session: SessionDep):
+def dashboard(request: Request, session: SessionDep, usuario: UsuarioDep):
     contagens = {s.value: 0 for s in StatusTenant}
     linhas = session.execute(
         select(Tenant.status, func.count(Tenant.id)).group_by(Tenant.status)
@@ -42,12 +43,14 @@ def dashboard(request: Request, session: SessionDep):
     for status_tenant, total in linhas:
         contagens[status_tenant.value] = total
     return templates.TemplateResponse(
-        request, "admin/dashboard.html", {"secao": "dashboard", "contagens": contagens}
+        request,
+        "admin/dashboard.html",
+        {"secao": "dashboard", "contagens": contagens, "usuario": {"email": usuario.email}},
     )
 
 
 @router.get("/tenants", response_class=HTMLResponse)
-def listar_tenants(request: Request, session: SessionDep):
+def listar_tenants(request: Request, session: SessionDep, usuario: UsuarioDep):
     todos = tenants.listar(session)
     itens = []
     for t in todos:
@@ -56,12 +59,17 @@ def listar_tenants(request: Request, session: SessionDep):
         )
         itens.append({"tenant": t, "n_usuarios": n_usuarios})
     return templates.TemplateResponse(
-        request, "admin/tenants.html", {"secao": "tenants", "tenants": itens, "erro": None, "form": None}
+        request,
+        "admin/tenants.html",
+        {
+            "secao": "tenants", "tenants": itens, "erro": None, "form": None,
+            "usuario": {"email": usuario.email},
+        },
     )
 
 
 @router.post("/tenants")
-def criar_tenant(request: Request, session: SessionDep, form: Formulario):
+def criar_tenant(request: Request, session: SessionDep, form: Formulario, usuario: UsuarioDep):
     nome = (form.get("nome") or "").strip()
     slug = (form.get("slug") or "").strip().lower()
     email = (form.get("email") or "").strip().lower()
@@ -98,6 +106,7 @@ def criar_tenant(request: Request, session: SessionDep, form: Formulario):
             {
                 "secao": "tenants", "tenants": itens, "erro": erro,
                 "form": {"nome": nome, "slug": slug, "email": email},
+                "usuario": {"email": usuario.email},
             },
             status_code=200,
         )
@@ -108,7 +117,10 @@ def criar_tenant(request: Request, session: SessionDep, form: Formulario):
 
 
 @router.get("/tenants/{tenant_id}", response_class=HTMLResponse)
-def detalhe_tenant(request: Request, session: SessionDep, tenant_id: int, confirmacao: str | None = None):
+def detalhe_tenant(
+    request: Request, session: SessionDep, usuario: UsuarioDep, tenant_id: int,
+    confirmacao: str | None = None,
+):
     tenant = session.get(Tenant, tenant_id)
     if tenant is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Tenant não encontrado")
@@ -121,6 +133,7 @@ def detalhe_tenant(request: Request, session: SessionDep, tenant_id: int, confir
         {
             "secao": "tenants", "tenant": tenant, "usuarios": usuarios_do_tenant,
             "status_opcoes": STATUS_OPCOES, "confirmacao": confirmacao,
+            "usuario": {"email": usuario.email},
         },
     )
 
