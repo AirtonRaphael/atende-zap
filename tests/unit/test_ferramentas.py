@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -15,6 +14,7 @@ from app.services.conhecimento import No
 from app.services.ferramentas import FERRAMENTAS, Contexto, executar
 from tests.unit.horarios import gravar
 
+DUR = {"duracao_min": 60}
 FUSO = ZoneInfo("America/Sao_Paulo")
 AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
 TEL = "5511999990000"
@@ -47,17 +47,19 @@ def test_schemas():
     for params in (cons, ag):
         dur = params["properties"]["duracao_min"]
         assert dur["type"] == "integer"
-        assert dur["description"] == "Duração do serviço em minutos, conforme as informações do negócio"
+        assert dur["description"] == (
+            "Duração do serviço em minutos, conforme as informações do negócio"
+        )
     assert "telefone" not in ag["properties"]
 
 
 def test_consultar_horarios(session, fake_cal):
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
     assert r == {"data": "2026-12-10", "livres": ["18:00", "19:00", "20:00"]}
 
 
 def test_consultar_domingo_fechado_explica_o_motivo(session, fake_cal):
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-13"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-13"})
     assert r == {
         "data": "2026-12-13",
         "livres": [],
@@ -67,16 +69,16 @@ def test_consultar_domingo_fechado_explica_o_motivo(session, fake_cal):
 
 
 def test_consultar_dia_passado_e_fora_do_prazo(session, fake_cal):
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-08"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-08"})
     assert r["livres"] == [] and r["motivo"] == "dia passado" and "dias_abertos" not in r
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2027-06-01"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2027-06-01"})
     assert r["motivo"] == "fora do prazo"
 
 
 def test_consultar_dia_lotado(session, fake_cal):
     for h in (18, 19, 20):
-        _run(_ctx(session, fake_cal), "agendar", {"duracao_min": 60, "data_hora": f"2026-12-10T{h}:00"})
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+        _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": f"2026-12-10T{h}:00"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
     assert r == {"data": "2026-12-10", "livres": [], "motivo": "sem vagas"}
 
 
@@ -108,7 +110,7 @@ def test_agendar_usa_a_duracao_informada(session, fake_cal):
 
 def test_agendar_cria_evento_e_confirma(session, fake_cal):
     ctx = _ctx(session, fake_cal)
-    r = _run(ctx, "agendar", {"duracao_min": 60, "data_hora": "2026-12-10T19:00", "nome": "Ana"})
+    r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00", "nome": "Ana"})
     assert r == {"ok": True, "inicio": "10/12/2026 às 19:00"}
     assert len(fake_cal.eventos) == 1
     assert ctx.agendado == datetime(2026, 12, 10, 19, 0, tzinfo=FUSO)
@@ -116,13 +118,13 @@ def test_agendar_cria_evento_e_confirma(session, fake_cal):
 
 def test_agendar_fora_do_horario_devolve_erro(session, fake_cal):
     ctx = _ctx(session, fake_cal)
-    r = _run(ctx, "agendar", {"duracao_min": 60, "data_hora": "2026-12-13T19:00"})  # domingo
+    r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-13T19:00"})  # domingo
     assert r == {"erro": "Fora do horário de atendimento"}
     assert ctx.agendado is None and fake_cal.eventos == []
 
 
 def test_agendar_usa_telefone_da_conversa(session, fake_cal):
-    args = {"duracao_min": 60, "data_hora": "2026-12-10T19:00", "telefone": "5599000000000"}
+    args = {**DUR, "data_hora": "2026-12-10T19:00", "telefone": "5599000000000"}
     assert _run(_ctx(session, fake_cal), "agendar", args)["ok"] is True
     ag = session.scalars(select(Agendamento)).one()
     assert session.get(Cliente, ag.cliente_id).telefone == TEL
@@ -130,8 +132,8 @@ def test_agendar_usa_telefone_da_conversa(session, fake_cal):
 
 def test_agendar_horario_ocupado(session, fake_cal):
     ctx = _ctx(session, fake_cal)
-    _run(ctx, "agendar", {"duracao_min": 60, "data_hora": "2026-12-10T19:00"})
-    assert _run(ctx, "agendar", {"duracao_min": 60, "data_hora": "2026-12-10T19:00"}) == {
+    _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    assert _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"}) == {
         "erro": "Horário indisponível"
     }
 
@@ -139,11 +141,11 @@ def test_agendar_horario_ocupado(session, fake_cal):
 @pytest.mark.parametrize(
     ("nome", "args"),
     [
-        ("consultar_horarios", {"duracao_min": 60, "data": "amanhã"}),
+        ("consultar_horarios", {**DUR, "data": "amanhã"}),
         ("consultar_horarios", {}),
-        ("agendar", {"duracao_min": 60, "data_hora": "2026-12-10"}),
-        ("agendar", {"duracao_min": 60, "data_hora": "2026-12-01T19:00"}),
-        ("agendar", {"duracao_min": 60, "data_hora": 5}),
+        ("agendar", {**DUR, "data_hora": "2026-12-10"}),
+        ("agendar", {**DUR, "data_hora": "2026-12-01T19:00"}),
+        ("agendar", {**DUR, "data_hora": 5}),
         ("nao_existe", {}),
     ],
 )
@@ -153,9 +155,9 @@ def test_ferramenta_com_argumento_invalido_devolve_erro(session, fake_cal, nome,
 
 def test_agenda_fora_do_ar(session):
     cal = FakeCalendar(falhar=True)
-    r = _run(_ctx(session, cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    r = _run(_ctx(session, cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
     assert r == {"erro": "Agenda indisponível agora"}
-    r = _run(_ctx(session, cal), "agendar", {"duracao_min": 60, "data_hora": "2026-12-10T19:00"})
+    r = _run(_ctx(session, cal), "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
     assert r == {"erro": "Agenda indisponível agora"}
 
 
@@ -175,7 +177,7 @@ def test_erro_inesperado_desfaz_so_o_que_nao_foi_gravado(session, fake_cal, monk
         s.flush()
 
     monkeypatch.setattr("app.services.ferramentas.horarios_livres", quebra)
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
     assert r == {"erro": "Não foi possível concluir a ação"}
     # a sessão continua utilizável e o que foi gravado antes sobrevive
     session.add(Cliente(telefone="5511888880000"))
@@ -184,7 +186,7 @@ def test_erro_inesperado_desfaz_so_o_que_nao_foi_gravado(session, fake_cal, monk
 
 
 def test_agendar_persiste_no_caminho_feliz(session, fake_cal):
-    _run(_ctx(session, fake_cal), "agendar", {"duracao_min": 60, "data_hora": "2026-12-10T20:00"})
+    _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T20:00"})
     session.expire_all()
     assert len(session.scalars(select(Agendamento)).all()) == 1
 
@@ -246,15 +248,15 @@ def test_consultar_sem_caminho_devolve_erro(session, fake_cal):
 
 def test_consultar_hoje_depois_de_fechar_diz_dia_encerrado(session, fake_cal):
     tarde = datetime(2026, 12, 9, 22, 0, tzinfo=FUSO)  # quarta, depois das 21h
-    r = _run(_ctx(session, fake_cal, tarde), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-09"})
+    r = _run(_ctx(session, fake_cal, tarde), "consultar_horarios", {**DUR, "data": "2026-12-09"})
     assert r == {"data": "2026-12-09", "livres": [], "motivo": "dia encerrado"}
 
 
 def test_consultar_hoje_com_vagas_restantes_nao_e_encerrado(session, fake_cal):
     for h in (19, 20):
-        _run(_ctx(session, fake_cal), "agendar", {"duracao_min": 60, "data_hora": f"2026-12-09T{h}:00"})
+        _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": f"2026-12-09T{h}:00"})
     meio = datetime(2026, 12, 9, 18, 30, tzinfo=FUSO)
-    r = _run(_ctx(session, fake_cal, meio), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-09"})
+    r = _run(_ctx(session, fake_cal, meio), "consultar_horarios", {**DUR, "data": "2026-12-09"})
     assert r["motivo"] == "sem vagas"
 
 
@@ -262,11 +264,11 @@ def test_motivo_nao_consulta_o_provedor_de_novo(session, fake_cal, monkeypatch):
     chamadas = []
     original = fake_cal.livre
     monkeypatch.setattr(fake_cal, "livre", lambda i, f: chamadas.append(1) or original(i, f))
-    _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-13"})  # fechado
+    _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-13"})  # fechado
     assert chamadas == []
     for h in (18, 19, 20):  # ocupado só no provedor: cada horário é consultado nele
         inicio = datetime(2026, 12, 10, h, tzinfo=FUSO)
         fake_cal.criar_evento("x", inicio, inicio.replace(hour=h + 1), "")
-    r = _run(_ctx(session, fake_cal), "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
     assert r["motivo"] == "sem vagas"
     assert len(chamadas) == 3  # uma só varredura, sem repetir para achar o motivo

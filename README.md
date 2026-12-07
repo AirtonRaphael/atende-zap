@@ -71,8 +71,8 @@ possíveis a partir da hora de abrir, e `AGENDA_DURACAO_MIN` (padrão `60`) é s
 quando quem agenda não informa uma (por exemplo, chamadas diretas à API REST).
 
 > **Atualizando uma instalação existente:** a migração `0010` (`alembic upgrade head`) copia o
-> horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara). Depois disso, edite o horário no painel; mudar o `.env`
-> não altera mais nada.
+> horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara).
+> Depois disso, edite o horário no painel; mudar o `.env` não altera mais nada.
 
 **Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
 o bot**, as respostas dela viram aprendizados pendentes. Você aprova (podendo editar o texto) ou

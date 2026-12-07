@@ -1,4 +1,3 @@
-# ruff: noqa: E501
 import json
 from datetime import UTC, datetime, timedelta
 
@@ -23,6 +22,7 @@ from app.services.conhecimento import PUBLICADO, RASCUNHO, No
 from tests.unit.demo_conhecimento import publicar_demo
 from tests.unit.horarios import gravar
 
+DUR = {"duracao_min": 60}
 TEL = "5511999990000"
 AGORA = datetime(2026, 12, 9, 15, 0, tzinfo=UTC)  # quarta, 12:00 em Brasília
 ZERO = Consumo()
@@ -162,7 +162,7 @@ def test_resposta_simples(session, conversa):
 
 def test_executa_ferramenta_e_reenvia_mensagem_bruta(session, conversa):
     _msg(session, conversa, "tem horário amanhã?")
-    chamada = ChamadaFerramenta("call_1", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    chamada = ChamadaFerramenta("call_1", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     primeira = _resp(chamadas=[chamada], consumo=Consumo(100, 10, 0))
     llm = FakeLLM([primeira, _resp("Temos 18h e 19h.", consumo=Consumo(150, 15, 90))])
     r = _responder(session, llm, conversa)
@@ -190,7 +190,7 @@ def test_transferir_pela_ferramenta(session, conversa):
 
 def test_laco_para_apos_limite_de_rodadas(session, conversa):
     _msg(session, conversa, "oi")
-    chamada = ChamadaFerramenta("c", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     llm = FakeLLM([_resp(chamadas=[chamada], consumo=Consumo(10, 1, 0)) for _ in range(10)])
     r = _responder(session, llm, conversa)
     assert len(llm.chamadas) == agente.MAX_RODADAS == 4
@@ -200,7 +200,7 @@ def test_laco_para_apos_limite_de_rodadas(session, conversa):
 
 def test_erro_do_llm(session, conversa):
     _msg(session, conversa, "tem horário amanhã?")
-    chamada = ChamadaFerramenta("c", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     llm = FakeLLM([_resp(chamadas=[chamada], consumo=Consumo(30, 3, 0)), LLMError("timeout")])
     r = _responder(session, llm, conversa)
     assert (r.texto, r.falhou, r.transferir) == (RESPOSTA_ERRO_LLM, True, False)
@@ -314,7 +314,7 @@ class _Relogio:
 
 def test_prazo_total_interrompe_o_laco(session, conversa):
     _msg(session, conversa, "tem horário amanhã?")
-    chamada = ChamadaFerramenta("c", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     llm = FakeLLM([_resp(chamadas=[chamada], consumo=Consumo(10, 1, 0)) for _ in range(4)])
     # início em 0; antes da 1ª rodada 1 s; antes da 2ª já passou do prazo
     relogio = _Relogio([0.0, 1.0, agente.PRAZO_TOTAL_SEG + 1])
@@ -337,13 +337,15 @@ def test_timeout_padrao_cabe_no_n8n():
 # --- agendamento feito nunca vira "deu erro" ------------------------------
 
 
-AGENDAR = ChamadaFerramenta("ag", "agendar", {"duracao_min": 60, "data_hora": "2026-12-10T19:00", "nome": "Ana"})
+AGENDAR = ChamadaFerramenta(
+    "ag", "agendar", {**DUR, "data_hora": "2026-12-10T19:00", "nome": "Ana"}
+)
 CONFIRMACAO = "Pronto! Seu horário ficou marcado para 10/12 às 19:00."
 
 
 def test_ultima_rodada_nao_oferece_ferramentas(session, conversa):
     _msg(session, conversa, "oi")
-    chamada = ChamadaFerramenta("c", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     respostas = [_resp(chamadas=[chamada]) for _ in range(agente.MAX_RODADAS - 1)]
     llm = FakeLLM([*respostas, _resp("Temos 18h.")])
     r = _responder(session, llm, conversa)
@@ -355,7 +357,7 @@ def test_ultima_rodada_nao_oferece_ferramentas(session, conversa):
 
 def test_ultima_rodada_ignora_chamadas_do_modelo(session, conversa, fake_cal):
     _msg(session, conversa, "oi")
-    chamada = ChamadaFerramenta("c", "consultar_horarios", {"duracao_min": 60, "data": "2026-12-10"})
+    chamada = ChamadaFerramenta("c", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     respostas = [_resp(chamadas=[chamada]) for _ in range(agente.MAX_RODADAS - 1)]
     llm = FakeLLM([*respostas, _resp("Temos 18h.", chamadas=[AGENDAR])])
     r = _responder(session, llm, conversa, fake_cal)
@@ -391,7 +393,7 @@ def test_resposta_vazia_depois_de_agendar_confirma_o_horario(session, conversa, 
 
 def test_agendar_falhou_nao_confirma(session, conversa, fake_cal):
     _msg(session, conversa, "pode marcar domingo")
-    ruim = ChamadaFerramenta("ag", "agendar", {"duracao_min": 60, "data_hora": "2026-12-13T19:00"})
+    ruim = ChamadaFerramenta("ag", "agendar", {**DUR, "data_hora": "2026-12-13T19:00"})
     llm = FakeLLM([_resp(chamadas=[ruim]), LLMError("timeout")])
     r = _responder(session, llm, conversa, fake_cal)
     assert (r.texto, r.falhou) == (RESPOSTA_ERRO_LLM, True)

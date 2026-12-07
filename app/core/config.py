@@ -1,3 +1,4 @@
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,8 +24,10 @@ class Settings(BaseSettings):
     # Agenda: google | outlook | fake
     calendar_provider: str = "fake"
     agenda_fuso: str = "America/Sao_Paulo"
-    agenda_duracao_min: int = 60  # duração padrão quando quem agenda não informa uma
-    agenda_passo_min: int = 30  # grade dos inícios possíveis, a partir da hora de abrir
+    # duração padrão quando quem agenda não informa uma
+    agenda_duracao_min: int = Field(60, ge=15, le=480)
+    # grade dos inícios possíveis, a partir da hora de abrir
+    agenda_passo_min: int = Field(30, ge=5, le=480)
     agenda_max_dias: int = 60
     agenda_abre: str = "09:00"
     agenda_fecha: str = "18:00"
