@@ -83,7 +83,9 @@ agenda não informa uma (por exemplo, chamadas diretas à API REST).
 
 > **Atualizando uma instalação existente:** rode `make migrate`. A migração `0010` copia o
 > horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara) e a
-> `0012` cria o campo dos dados do negócio e a tabela de serviços. **Cadastre os serviços** em
+> `0012` cria o campo dos dados do negócio e a tabela de serviços. A `0013` cria um índice único
+> parcial (uma reserva confirmada por horário de início) e guarda o nome do serviço em cada
+> agendamento; ela falha se já houver duas reservas confirmadas no mesmo início (cancele uma). **Cadastre os serviços** em
 > Dados do negócio: enquanto a tabela estiver vazia, o bot não agenda e transfere os pedidos de
 > agendamento para uma pessoa. O horário agora fica em Dados do negócio (saiu de Informações); o
 > endereço e o contato que estavam no texto livre devem ser copiados para o formulário, que é o

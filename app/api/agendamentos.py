@@ -24,7 +24,7 @@ def _out(a: Agendamento, c: Cliente) -> AgendamentoOut:
         id=a.id, telefone=c.telefone, nome=c.nome, provedor=a.provedor, evento_id=a.evento_id,
         inicio=agenda.como_utc(a.inicio).astimezone(fuso),
         fim=agenda.como_utc(a.fim).astimezone(fuso),
-        status=a.status,
+        status=a.status, servico=a.servico,
     )
 
 
@@ -34,8 +34,10 @@ def criar(
     session: SessionDep,
     calendario: Annotated[CalendarClient, Depends(get_calendario)],
 ) -> AgendamentoOut:
+    """Idempotente: o mesmo cliente pedindo o mesmo intervalo de novo recebe a reserva que já
+    existe (também 201); mesmo início com outra duração é 409."""
     try:
-        a, c = agenda.agendar(
+        reserva = agenda.agendar(
             session, calendario, dados.telefone, dados.inicio, dados.nome, dados.duracao_min
         )
     except agenda.HorarioInvalido as e:
@@ -44,7 +46,7 @@ def criar(
         raise HTTPException(status.HTTP_409_CONFLICT, str(e)) from e
     except CalendarError as e:
         raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Agenda indisponível") from e
-    return _out(a, c)
+    return _out(reserva.agendamento, reserva.cliente)
 
 
 @router.get("", response_model=list[AgendamentoOut])

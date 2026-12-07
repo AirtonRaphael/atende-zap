@@ -1,17 +1,27 @@
 """Agendamento: valida o horário, checa conflito local e no provedor, cria o evento."""
+import logging
 from datetime import UTC, date, datetime, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.integrations.calendario import CalendarClient
+from app.integrations.calendario import CalendarClient, CalendarError
 from app.models import Agendamento, Cliente
 from app.services import horario
 from app.services.clientes import obter_cliente
 
+log = logging.getLogger(__name__)
+
 STATUS_CONFIRMADO = "confirmado"
+MSG_INDISPONIVEL = "Horário indisponível"
+MSG_OUTRA_DURACAO = (
+    "Já existe uma reserva sua neste horário com outra duração: "
+    "o serviço pedido não cabe nela."
+)
 
 
 class HorarioInvalido(ValueError):
@@ -20,6 +30,12 @@ class HorarioInvalido(ValueError):
 
 class HorarioIndisponivel(Exception):
     pass
+
+
+class Reserva(NamedTuple):
+    agendamento: Agendamento
+    cliente: Cliente
+    criado: bool  # False: já existia uma reserva idêntica deste cliente (pedido repetido)
 
 
 def como_utc(dt: datetime) -> datetime:
@@ -53,6 +69,20 @@ def agendamento_proprio(
     return session.scalars(stmt).first()
 
 
+def _reserva_idempotente(
+    session: Session, telefone: str, inicio: datetime, fim: datetime
+) -> Reserva | None:
+    """Reserva confirmada deste cliente neste início. Repetir o pedido (mesmo `fim`) devolve a
+    que já existe; outra duração no mesmo início é conflito. Outro início que sobreponha a
+    própria reserva não passa por aqui: é conflito comum."""
+    existente = agendamento_proprio(session, telefone, inicio)
+    if existente is None:
+        return None
+    if como_utc(existente.fim) != fim:
+        raise HorarioIndisponivel(MSG_OUTRA_DURACAO)
+    return Reserva(existente, session.get(Cliente, existente.cliente_id), False)
+
+
 def agendar(
     session: Session,
     calendario: CalendarClient,
@@ -62,7 +92,15 @@ def agendar(
     duracao_min: int | None = None,
     agora: datetime | None = None,
     servico: str | None = None,
-) -> tuple[Agendamento, Cliente]:
+) -> Reserva:
+    """Valida, reserva no banco e só então cria o evento no provedor.
+
+    Idempotente (única checagem do sistema, usada pela API REST e pelo bot): o mesmo cliente
+    pedindo o mesmo intervalo de novo recebe a reserva existente (`criado=False`). O índice
+    único parcial em `agendamentos(inicio)` barra a corrida entre chamadas simultâneas: quem
+    perde a corrida recebe a reserva do vencedor (se for o mesmo cliente e intervalo) ou
+    `HorarioIndisponivel`.
+    """
     if inicio.tzinfo is None:
         raise HorarioInvalido("Informe o horário com fuso (ex.: 2026-12-10T19:00:00-03:00)")
     agora = agora or datetime.now(UTC)
@@ -78,39 +116,54 @@ def agendar(
     if not _no_horario_de_atendimento(expediente, inicio, fim):
         raise HorarioInvalido("Fora do horário de atendimento")
 
-    # repetir o pedido do mesmo cliente para o mesmo início devolve a reserva que já existe
-    # (outro início que sobreponha a própria reserva continua sendo conflito)
-    existente = agendamento_proprio(session, telefone, inicio)
-    if existente is not None:
-        return existente, session.get(Cliente, existente.cliente_id)
+    repetido = _reserva_idempotente(session, telefone, inicio, fim)
+    if repetido is not None:
+        return repetido
 
     # banco primeiro: barato e pega reservas que o provedor ainda não refletiu
     if conflito_local(session, inicio, fim) or not calendario.livre(inicio, fim):
-        raise HorarioIndisponivel("Horário indisponível")
+        raise HorarioIndisponivel(MSG_INDISPONIVEL)
 
     cliente = obter_cliente(session, telefone, nome)
     quem = cliente.nome or telefone
-    evento_id = calendario.criar_evento(
-        titulo=f"Reserva: {quem}" + (f" - {servico}" if servico else ""),
-        inicio=inicio,
-        fim=fim,
-        descricao=(
-            "Agendado pelo WhatsApp.\n"
-            + (f"Serviço: {servico}\n" if servico else "")
-            + f"Cliente: {quem}\nTelefone: {telefone}"
-        ),
-    )
     agendamento = Agendamento(
-        cliente_id=cliente.id,
-        provedor=calendario.nome,
-        evento_id=evento_id,
-        inicio=inicio,
-        fim=fim,
-        status=STATUS_CONFIRMADO,
+        cliente_id=cliente.id, provedor=calendario.nome, evento_id=None, inicio=inicio, fim=fim,
+        status=STATUS_CONFIRMADO, servico=servico,
     )
     session.add(agendamento)
-    session.commit()
-    return agendamento, cliente
+    try:
+        session.flush()  # reserva o horário (índice único) antes de criar o evento
+    except IntegrityError:
+        session.rollback()  # perdeu a corrida para outra chamada que já gravou este início
+        repetido = _reserva_idempotente(session, telefone, inicio, fim)
+        if repetido is not None:
+            return repetido
+        raise HorarioIndisponivel(MSG_INDISPONIVEL) from None
+    try:
+        evento_id = calendario.criar_evento(
+            titulo=f"Reserva: {quem}" + (f" - {servico}" if servico else ""),
+            inicio=inicio,
+            fim=fim,
+            descricao=(
+                "Agendado pelo WhatsApp.\n"
+                + (f"Serviço: {servico}\n" if servico else "")
+                + f"Cliente: {quem}\nTelefone: {telefone}"
+            ),
+        )
+    except Exception:
+        session.rollback()  # sem evento, sem reserva
+        raise
+    agendamento.evento_id = evento_id
+    try:
+        session.commit()
+    except Exception:
+        session.rollback()
+        try:
+            calendario.apagar_evento(evento_id)  # não deixa evento órfão
+        except CalendarError:
+            log.error("evento %s do provedor %s ficou órfão", evento_id, calendario.nome)
+        raise
+    return Reserva(agendamento, cliente, True)
 
 
 def _passo() -> timedelta:

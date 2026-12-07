@@ -1,4 +1,4 @@
-from pydantic import Field
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -25,9 +25,9 @@ class Settings(BaseSettings):
     calendar_provider: str = "fake"
     agenda_fuso: str = "America/Sao_Paulo"
     # duração padrão quando quem agenda não informa uma
-    agenda_duracao_min: int = Field(60, ge=15, le=480)
+    agenda_duracao_min: int = 60
     # grade dos inícios possíveis, a partir da hora de abrir
-    agenda_passo_min: int = Field(30, ge=5, le=480)
+    agenda_passo_min: int = 30
     agenda_max_dias: int = 60
     agenda_abre: str = "09:00"
     agenda_fecha: str = "18:00"
@@ -51,6 +51,17 @@ class Settings(BaseSettings):
 
     # Endereço público do n8n; o webhook da Meta fica em {N8N_WEBHOOK_URL}webhook/whatsapp.
     n8n_webhook_url: str = "http://localhost:5678/"
+
+    @field_validator("agenda_duracao_min", "agenda_passo_min")
+    @classmethod
+    def _faixa_da_agenda(cls, valor: int, info) -> int:
+        minimo = 15 if info.field_name == "agenda_duracao_min" else 5
+        if not minimo <= valor <= 480:
+            # cita a variável do .env, que é o que o operador precisa corrigir
+            raise ValueError(
+                f"{info.field_name.upper()} deve ficar entre {minimo} e 480 minutos"
+            )
+        return valor
 
 
 settings = Settings()

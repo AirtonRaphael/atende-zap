@@ -21,11 +21,9 @@ from app.services.agenda import (
     HorarioIndisponivel,
     HorarioInvalido,
     agendar,
+    como_utc,
     horarios_livres,
     motivo_sem_horarios,
-)
-from app.services.agenda import (
-    agendamento_proprio as agenda_proprio,
 )
 
 log = logging.getLogger(__name__)
@@ -163,26 +161,26 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
     except ValueError:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
     servico = _servico(ctx, args)
-    duracao = servico.duracao_min
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
-    existente = agenda_proprio(ctx.session, ctx.telefone, inicio)
-    if existente is not None:  # o modelo repetiu o pedido: confirma a reserva que já existe
-        ctx.agendado = inicio
-        return {
-            "ok": True, "ja_agendado": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M"),
-            "servico": servico.nome, "duracao_min": duracao,
-        }
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
-    agendar(
-        ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, duracao_min=duracao,
-        servico=servico.nome, agora=ctx.agora,
+    # a idempotência (pedido repetido do mesmo cliente) é de `agenda.agendar`
+    reserva = agendar(
+        ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome,
+        duracao_min=servico.duracao_min, servico=servico.nome, agora=ctx.agora,
     )
+    ag = reserva.agendamento
     ctx.agendado = inicio
-    return {
-        "ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M"), "servico": servico.nome,
-        "duracao_min": duracao,
+    fuso = ZoneInfo(settings.agenda_fuso)
+    fim = como_utc(ag.fim).astimezone(fuso)
+    resposta: dict = {
+        "ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M"), "fim": fim.strftime("%H:%M"),
+        "servico": ag.servico or servico.nome,
+        "duracao_min": int((como_utc(ag.fim) - como_utc(ag.inicio)).total_seconds() // 60),
     }
+    if not reserva.criado:  # o modelo repetiu o pedido: confirma a reserva que já existe
+        resposta["ja_agendado"] = True
+    return resposta
 
 
 def _transferir(ctx: Contexto, args: dict) -> dict:

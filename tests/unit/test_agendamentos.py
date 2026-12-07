@@ -152,7 +152,7 @@ def test_servico_rejeita_fora_do_horario_de_atendimento(session, noite, inicio):
 def test_servico_aceita_horario_da_grade(session, noite):
     cal = FakeCalendar()
     inicio = datetime(2026, 12, 10, 20, 0, tzinfo=FUSO)  # último horário do dia
-    ag, _ = agenda.agendar(session, cal, TEL, inicio, agora=AGORA)
+    ag, _, _ = agenda.agendar(session, cal, TEL, inicio, agora=AGORA)
     assert agenda.como_utc(ag.inicio) == inicio.astimezone(UTC)
     assert len(cal.eventos) == 1
 
@@ -161,3 +161,18 @@ def test_rota_rejeita_fora_do_horario(client):
     r = _post(client, _futuro().replace(minute=17))
     assert r.status_code == 422
     assert r.json()["detail"] == "Fora do horário de atendimento"
+
+
+def test_repetir_o_mesmo_pedido_devolve_a_mesma_reserva(client, fake_cal):
+    inicio = _futuro()
+    primeiro = _post(client, inicio, nome="Ana")
+    segundo = _post(client, inicio, nome="Ana")
+    assert primeiro.status_code == segundo.status_code == 201  # idempotente: mesma reserva
+    assert primeiro.json()["id"] == segundo.json()["id"] and len(fake_cal.eventos) == 1
+
+
+def test_mesmo_inicio_com_outra_duracao_e_409(client):
+    inicio = _futuro()
+    assert _post(client, inicio, duracao_min=60).status_code == 201
+    r = _post(client, inicio, duracao_min=120)
+    assert r.status_code == 409 and "outra duração" in r.json()["detail"]

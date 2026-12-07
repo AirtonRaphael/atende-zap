@@ -46,6 +46,48 @@ def test_fake_conflito_e_criacao():
     assert cal.livre(FIM, FIM + timedelta(hours=1))  # encostado não conflita
 
 
+def test_fake_apagar_evento():
+    cal = FakeCalendar()
+    evento = cal.criar_evento("t", INICIO, FIM, "d")
+    cal.apagar_evento(evento)
+    assert cal.eventos == [] and cal.livre(INICIO, FIM)
+    cal.apagar_evento("inexistente")  # idempotente
+
+
+def test_google_apagar_evento():
+    vistos = {}
+
+    def handler(req):
+        vistos["metodo"], vistos["path"] = req.method, req.url.raw_path.decode()
+        return httpx.Response(204)
+
+    cal = GoogleCalendarClient("a@b", _token, client=_client(handler))
+    cal.apagar_evento("evt/1")
+    assert vistos == {"metodo": "DELETE", "path": "/calendars/a%40b/events/evt%2F1"}
+    cal = GoogleCalendarClient("a", _token, client=_client(lambda r: httpx.Response(410)))
+    cal.apagar_evento("x")  # já apagado: sem erro
+    cal = GoogleCalendarClient("a", _token, client=_client(lambda r: httpx.Response(403)))
+    with pytest.raises(CalendarError, match="HTTP 403"):
+        cal.apagar_evento("x")
+
+
+def test_outlook_apagar_evento():
+    vistos = {}
+
+    def handler(req):
+        vistos["metodo"], vistos["path"] = req.method, req.url.path
+        return httpx.Response(204)
+
+    cal = OutlookCalendarClient("u@x", _token, client=_client(handler))
+    cal.apagar_evento("AAMk")
+    assert vistos == {"metodo": "DELETE", "path": "/users/u@x/events/AAMk"}
+    cal = OutlookCalendarClient("u@x", _token, client=_client(lambda r: httpx.Response(404)))
+    cal.apagar_evento("x")
+    cal = OutlookCalendarClient("u@x", _token, client=_client(lambda r: httpx.Response(500)))
+    with pytest.raises(CalendarError, match="HTTP 500"):
+        cal.apagar_evento("x")
+
+
 def test_fake_falhando():
     with pytest.raises(CalendarError):
         FakeCalendar(falhar=True).livre(INICIO, FIM)

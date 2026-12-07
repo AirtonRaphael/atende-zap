@@ -67,7 +67,7 @@ def test_sabado_so_ate_13h_e_domingo_fechado(session, fake_cal):
     with pytest.raises(HorarioInvalido, match="Fora do horário"):
         agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 13, 10, tzinfo=FUSO),
                 agora=AGORA)
-    ag, _ = agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 12, 12, tzinfo=FUSO),
+    ag, _, _ = agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 12, 12, tzinfo=FUSO),
                     agora=AGORA)
     assert ag.status == "confirmado"
 
@@ -93,7 +93,8 @@ def test_duracao_do_servico_define_os_inicios_que_cabem(session, fake_cal, monke
 
 def test_agendar_com_duracao_propria(session, fake_cal, monkeypatch):
     monkeypatch.setattr(settings, "agenda_passo_min", 30)
-    ag, _ = agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, 19, 30, tzinfo=FUSO),
+    ag, _, _ = agendar(session, fake_cal, "5511999990000",
+                       datetime(2026, 12, 10, 19, 30, tzinfo=FUSO),
                     duracao_min=90, agora=AGORA)
     assert (ag.fim - ag.inicio).total_seconds() == 90 * 60
     with pytest.raises(HorarioInvalido, match="Fora do horário"):  # 20:30 + 60 passa das 21h
@@ -180,7 +181,8 @@ def test_abertura_fora_do_multiplo_do_passo_alinha_pela_abertura(session, fake_c
     with pytest.raises(HorarioInvalido, match="Fora do horário"):
         agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, 9, 30, tzinfo=FUSO),
                 duracao_min=30, agora=AGORA)
-    ag, _ = agendar(session, fake_cal, "5511999990000", datetime(2026, 12, 10, 9, 45, tzinfo=FUSO),
+    ag, _, _ = agendar(session, fake_cal, "5511999990000",
+                       datetime(2026, 12, 10, 9, 45, tzinfo=FUSO),
                     duracao_min=30, agora=AGORA)
     assert ag.status == "confirmado"
 
@@ -195,11 +197,11 @@ def test_reserva_longa_colide_com_curta_e_nao_com_a_adjacente(session, fake_cal,
     with pytest.raises(HorarioIndisponivel):  # 18:00-20:00 cobre
         agendar(session, fake_cal, "5511999990001", datetime(2026, 12, 10, 18, tzinfo=FUSO),
                 duracao_min=120, agora=AGORA)
-    ag, _ = agendar(session, fake_cal, "5511999990001", datetime(2026, 12, 11, 18, tzinfo=FUSO),
+    ag, _, _ = agendar(session, fake_cal, "5511999990001", datetime(2026, 12, 11, 18, tzinfo=FUSO),
                     duracao_min=120, agora=AGORA)  # outro dia: ok
     assert (ag.fim - ag.inicio).total_seconds() == 7200
     # adjacente: 20:00-21:00 (60) ao lado de 19:00-20:00 não colide
-    ag2, _ = agendar(session, fake_cal, "5511999990002", datetime(2026, 12, 10, 20, tzinfo=FUSO),
+    ag2, _, _ = agendar(session, fake_cal, "5511999990002", datetime(2026, 12, 10, 20, tzinfo=FUSO),
                      duracao_min=60, agora=AGORA)
     assert ag2.status == "confirmado"
     livres = horarios_livres(session, fake_cal, date(2026, 12, 10), 120, agora=AGORA)

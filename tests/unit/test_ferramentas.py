@@ -197,8 +197,8 @@ def test_agendar_cria_evento_e_confirma(session, fake_cal):
     ctx = _ctx(session, fake_cal)
     r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00", "nome": "Ana"})
     assert r == {
-        "ok": True, "inicio": "10/12/2026 às 19:00", "servico": "Limpeza de pele",
-        "duracao_min": 60,
+        "ok": True, "inicio": "10/12/2026 às 19:00", "fim": "20:00",
+        "servico": "Limpeza de pele", "duracao_min": 60,
     }
     assert len(fake_cal.eventos) == 1
     assert ctx.agendado == datetime(2026, 12, 10, 19, 0, tzinfo=FUSO)
@@ -371,11 +371,11 @@ def test_agendar_duas_vezes_mesmo_cliente_e_idempotente(session, fake_cal):
     primeiro = _run(ctx, "agendar", args)
     segundo = _run(ctx, "agendar", {**args, "nome": "Ana Souza"})
     assert primeiro == {
-        "ok": True, "inicio": "10/12/2026 às 19:00", "servico": "Limpeza de pele",
-        "duracao_min": 60,
+        "ok": True, "inicio": "10/12/2026 às 19:00", "fim": "20:00",
+        "servico": "Limpeza de pele", "duracao_min": 60,
     }
     assert segundo == {
-        "ok": True, "ja_agendado": True, "inicio": "10/12/2026 às 19:00",
+        "ok": True, "ja_agendado": True, "inicio": "10/12/2026 às 19:00", "fim": "20:00",
         "servico": "Limpeza de pele", "duracao_min": 60,
     }
     assert len(fake_cal.eventos) == 1
@@ -394,3 +394,26 @@ def test_mesmo_cliente_em_inicio_diferente_que_sobrepoe_e_conflito(session, fake
     _run(ctx, "agendar", {"data_hora": "2026-12-10T18:00", "servico": "Combo longo"})
     r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
     assert r == {"erro": "Horário indisponível"}  # regra: só o mesmo início é idempotente
+
+
+def test_mesmo_inicio_com_duracao_diferente_e_conflito_e_nao_altera_a_reserva(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    r = _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00", "servico": "Combo longo"})
+    assert "erro" in r and "outra duração" in r["erro"] and "ja_agendado" not in r
+    ag = session.scalars(select(Agendamento)).one()
+    assert (ag.fim - ag.inicio).total_seconds() == 3600 and ag.servico == "Limpeza de pele"
+    assert len(fake_cal.eventos) == 1
+
+
+def test_ja_agendado_devolve_a_reserva_existente(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00", "servico": "Combo longo"})
+    r = _run(ctx, "agendar", {"data_hora": "2026-12-10T19:00", "servico": "Combo longo"})
+    assert r["ja_agendado"] is True and r["fim"] == "21:00" and r["servico"] == "Combo longo"
+    assert ctx.agendado is not None
+
+
+def test_agendamento_guarda_o_servico(session, fake_cal):
+    _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    assert session.scalars(select(Agendamento)).one().servico == "Limpeza de pele"
