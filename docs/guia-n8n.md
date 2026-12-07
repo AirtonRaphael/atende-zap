@@ -144,7 +144,7 @@ Isso só garante a linha de configuração. A base de conhecimento é preenchida
 Configurações > Informações: escreva o texto, **Organizar**, confira o rascunho e **Publicar**.
 Até publicar, o bot transfere as perguntas sobre o negócio para uma pessoa.
 
-**4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > Inteligência artificial,
+**4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > IA,
 escolha o provedor, informe o modelo e cole a chave de API; salve e clique em **Testar IA**.
 Sem isso, o bot responde "Tive um problema para responder agora".
 

@@ -25,6 +25,13 @@
   var botao = document.getElementById("enviar");
   var erro = document.getElementById("erro-envio");
   var buscando = false;
+  var rascunho = "rascunho-conversa-" + id;  // texto não enviado sobrevive ao reload
+
+  try {
+    var guardado = sessionStorage.getItem(rascunho);
+    if (guardado && !campo.value) campo.value = guardado;
+    sessionStorage.removeItem(rascunho);
+  } catch (e) {}
 
   function rolarAoFim() { historico.scrollTop = historico.scrollHeight; }
 
@@ -35,7 +42,11 @@
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (dados) {
         if (!dados) return;
-        if (dados.status !== status) { window.location.reload(); return; }
+        if (dados.status !== status) {
+          try { sessionStorage.setItem(rascunho, campo.value); } catch (e) {}
+          window.location.reload();
+          return;
+        }
         if (!dados.html.trim()) return;
         var colado = historico.scrollHeight - historico.scrollTop - historico.clientHeight < 80;
         var vazio = document.getElementById("sem-mensagens");
@@ -65,7 +76,10 @@
       body: "texto=" + encodeURIComponent(texto)
     }).then(function (r) { return r.json(); })
       .then(function (dados) {
-        if (dados.ok) { campo.value = ""; return atualizar().then(rolarAoFim); }
+        if (dados.ok) {
+          campo.value = "";
+          try { sessionStorage.removeItem(rascunho); } catch (e) {}
+           return atualizar().then(rolarAoFim); }
         mostrarErro(dados.erro || "Não foi possível enviar.");
       })
       .catch(function () { mostrarErro("Não foi possível enviar. Verifique a conexão."); })

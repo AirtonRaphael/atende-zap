@@ -45,9 +45,14 @@ negócio (serviços, preços, horários, endereço, pagamento, regras de cancela
 1. Escreva ou cole o **texto livre** e salve.
 2. Clique em **Organizar**: a IA monta um rascunho em árvore de tópicos.
 3. Confira o rascunho, as **lacunas** apontadas e o **alerta de números** (valores e horários
-   que não aparecem no texto original). Edite os tópicos se precisar.
+   que estão no texto livre mas faltam no rascunho gerado). Edite os tópicos se precisar.
 4. Clique em **Publicar**. O bot só usa a árvore publicada; antes da primeira publicação ele
    transfere as perguntas sobre o negócio para uma pessoa.
+
+Configuração do **Organizar** (`.env`): `ORGANIZADOR_MAX_TOKENS` (padrão `16000`, teto de
+tokens de saída) e `ORGANIZADOR_TIMEOUT` (padrão `180`, segundos). Alguns provedores e modelos
+limitam a saída a menos que isso (por exemplo, modelos da Groq e do Gemini): se o Organizar
+falhar com erro 400, diminua `ORGANIZADOR_MAX_TOKENS`.
 
 Os horários de funcionamento que o bot informa aos clientes vêm desse texto. Já os horários
 livres da agenda continuam vindo do `.env` (`AGENDA_ABRE`, `AGENDA_FECHA`, `AGENDA_DIAS`,

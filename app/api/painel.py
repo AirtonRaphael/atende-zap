@@ -235,6 +235,8 @@ def enviar_mensagem(
     if conversa.status == StatusConversa.bot:
         handoff.transferir(conversa)  # o bot não responde por cima do atendente
         session.commit()
+    # Se a Meta recusar o envio abaixo, a conversa fica em `humano` de propósito: o atendente
+    # assumiu, o erro aparece na tela e "Devolver para o bot" continua disponível.
     try:
         whatsapp = criar_whatsapp(configuracao.obter(session), http)
         wamid = whatsapp.enviar_texto(cliente.telefone, texto)
