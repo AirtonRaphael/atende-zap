@@ -190,6 +190,22 @@ def test_aprovar_e_descartar_pelo_painel(client, session):
     assert session.get(Aprendizado, b.id).status == "descartado"
 
 
+def test_aprovar_com_erro_mostra_de_novo_o_que_o_dono_editou(client, session):
+    conv = _conversa(session)
+    configuracao.obter(session).informacoes_texto = "x" * conhecimento.TEXTO_MAX
+    session.commit()
+    a = _pendente(session, conv)
+    r = client.post(
+        f"/painel/aprendizados/{a.id}/aprovar", auth=AUTH,
+        data={"pergunta": "Pergunta editada?", "resposta": "Resposta <editada>",
+              "caminho": "Caminho > Editado"},
+    )
+    assert r.status_code == 422
+    assert "Pergunta editada?" in r.text and "Resposta &lt;editada&gt;" in r.text
+    assert 'value="Caminho &gt; Editado"' in r.text
+    assert PAR["resposta"] not in r.text
+
+
 def test_devolver_redireciona_com_aviso(client, session):
     conv = _conversa(session)
     fastapi_app.dependency_overrides[get_llm] = lambda: FakeLLM([_json(PAR)])

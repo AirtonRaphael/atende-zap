@@ -183,6 +183,7 @@ def _pagina(
         dados["provedores"] = _PROVEDORES
     elif aba == "aprendizados":
         dados["pendentes"] = aprendizado.pendentes(session)
+        dados.setdefault("editados", {})
     elif aba == "informacoes":
         rascunho = conhecimento.ler(session, RASCUNHO)
         dados["rascunho"] = rascunho
@@ -353,7 +354,12 @@ def aprovar_aprendizado(
             form.get("resposta", "").replace("\r\n", "\n"), form.get("caminho", ""),
         )
     except ValueError as e:
-        return _pagina(request, session, "aprendizados", erro=str(e), status_code=422)
+        editados = {  # devolve o que o dono digitou: o erro não pode descartar a edição
+            aprendizado_id: {c: form.get(c, "") for c in ("pergunta", "resposta", "caminho")}
+        }
+        return _pagina(
+            request, session, "aprendizados", erro=str(e), status_code=422, editados=editados
+        )
     return RedirectResponse(f"{_VOLTAR}?msg=aprovado", status.HTTP_303_SEE_OTHER)
 
 
