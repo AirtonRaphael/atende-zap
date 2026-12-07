@@ -511,3 +511,12 @@ def test_prompt_regra_de_duracao_do_servico(session, conversa):
     assert "hoje já encerramos" in sistema and "dia encerrado" in sistema
     assert "a gente não abre nesse dia" in sistema
     assert "5. Se o cliente pedir uma pessoa" in sistema
+
+
+def test_prompt_regra_4_nao_confirma_antes_de_agendar(session, conversa):
+    sistema = montar_mensagens(session, conversa, "X", AGORA)[0]["content"]
+    assert "só diga que está agendado depois que agendar retornar sucesso" in sistema
+    assert "pergunte o nome antes de chamar agendar" in sistema
+    assert "chame agendar uma única vez" in sistema
+    assert "ja_agendado" in sistema
+    assert "5. Se o cliente pedir uma pessoa" in sistema

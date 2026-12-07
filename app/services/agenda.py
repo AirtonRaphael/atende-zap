@@ -36,6 +36,23 @@ def conflito_local(session: Session, inicio: datetime, fim: datetime) -> bool:
     return session.scalar(stmt.limit(1)) is not None
 
 
+def agendamento_proprio(
+    session: Session, telefone: str, inicio: datetime
+) -> Agendamento | None:
+    """Reserva confirmada deste mesmo cliente exatamente neste início (para ser idempotente)."""
+    stmt = (
+        select(Agendamento)
+        .join(Cliente, Cliente.id == Agendamento.cliente_id)
+        .where(
+            Cliente.telefone == telefone,
+            Agendamento.status == STATUS_CONFIRMADO,
+            Agendamento.inicio == inicio.astimezone(UTC),
+        )
+        .limit(1)
+    )
+    return session.scalars(stmt).first()
+
+
 def agendar(
     session: Session,
     calendario: CalendarClient,
@@ -59,6 +76,12 @@ def agendar(
 
     if not _no_horario_de_atendimento(expediente, inicio, fim):
         raise HorarioInvalido("Fora do horário de atendimento")
+
+    # repetir o pedido do mesmo cliente para o mesmo início devolve a reserva que já existe
+    # (outro início que sobreponha a própria reserva continua sendo conflito)
+    existente = agendamento_proprio(session, telefone, inicio)
+    if existente is not None:
+        return existente, session.get(Cliente, existente.cliente_id)
 
     # banco primeiro: barato e pega reservas que o provedor ainda não refletiu
     if conflito_local(session, inicio, fim) or not calendario.livre(inicio, fim):

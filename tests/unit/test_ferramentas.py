@@ -131,9 +131,9 @@ def test_agendar_usa_telefone_da_conversa(session, fake_cal):
 
 
 def test_agendar_horario_ocupado(session, fake_cal):
-    ctx = _ctx(session, fake_cal)
-    _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
-    assert _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"}) == {
+    _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    outro = Contexto(session, fake_cal, "5511777770000", "Caio", AGORA)
+    assert _run(outro, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"}) == {
         "erro": "Horário indisponível"
     }
 
@@ -272,3 +272,28 @@ def test_motivo_nao_consulta_o_provedor_de_novo(session, fake_cal, monkeypatch):
     r = _run(_ctx(session, fake_cal), "consultar_horarios", {**DUR, "data": "2026-12-10"})
     assert r["motivo"] == "sem vagas"
     assert len(chamadas) == 3  # uma só varredura, sem repetir para achar o motivo
+
+
+def test_agendar_duas_vezes_mesmo_cliente_e_idempotente(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    args = {**DUR, "data_hora": "2026-12-10T19:00", "nome": "Ana"}
+    primeiro = _run(ctx, "agendar", args)
+    segundo = _run(ctx, "agendar", {**args, "nome": "Ana Souza"})
+    assert primeiro == {"ok": True, "inicio": "10/12/2026 às 19:00"}
+    assert segundo == {"ok": True, "ja_agendado": True, "inicio": "10/12/2026 às 19:00"}
+    assert len(fake_cal.eventos) == 1
+    assert len(session.scalars(select(Agendamento)).all()) == 1
+
+
+def test_outro_cliente_no_mesmo_horario_continua_em_conflito(session, fake_cal):
+    _run(_ctx(session, fake_cal), "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    outro = Contexto(session, fake_cal, "5511888880000", "Beto", AGORA)
+    r = _run(outro, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    assert r == {"erro": "Horário indisponível"}
+
+
+def test_mesmo_cliente_em_inicio_diferente_que_sobrepoe_e_conflito(session, fake_cal):
+    ctx = _ctx(session, fake_cal)
+    _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T18:00", "duracao_min": 120})
+    r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
+    assert r == {"erro": "Horário indisponível"}  # regra: só o mesmo início é idempotente

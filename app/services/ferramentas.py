@@ -24,6 +24,9 @@ from app.services.agenda import (
     horarios_livres,
     motivo_sem_horarios,
 )
+from app.services.agenda import (
+    agendamento_proprio as agenda_proprio,
+)
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +161,10 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
     duracao = _duracao(args)
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
+    existente = agenda_proprio(ctx.session, ctx.telefone, inicio)
+    if existente is not None:  # o modelo repetiu o pedido: confirma a reserva que já existe
+        ctx.agendado = inicio
+        return {"ok": True, "ja_agendado": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
     agendar(
