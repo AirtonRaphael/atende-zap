@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Index, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -15,8 +15,10 @@ class StatusConversa(str, enum.Enum):
 
 class Conversa(Base):
     __tablename__ = "conversas"
+    __table_args__ = (Index("ix_conversas_tenant_id_status", "tenant_id", "status"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
     cliente_id: Mapped[int] = mapped_column(ForeignKey("clientes.id"), index=True)
     status: Mapped[StatusConversa] = mapped_column(
         Enum(StatusConversa, name="status_conversa"), default=StatusConversa.bot

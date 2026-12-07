@@ -1,17 +1,19 @@
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
 
 
 class Configuracao(Base):
-    """Linha única (id=1) com as configurações do negócio e do WhatsApp."""
+    """Uma config por tenant (`UniqueConstraint(tenant_id)`)."""
 
     __tablename__ = "configuracao"
+    __table_args__ = (UniqueConstraint("tenant_id", name="uq_configuracao_tenant_id"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
     negocio_nome: Mapped[str] = mapped_column(String(120), default="Meu negócio")
     atendente_telefone: Mapped[str] = mapped_column(String(20), default="")
     whatsapp_phone_number_id: Mapped[str] = mapped_column(String(40), default="")

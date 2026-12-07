@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from sqlalchemy import Boolean, Integer, Numeric, String, Text, true
+from sqlalchemy import Boolean, ForeignKey, Integer, Numeric, String, Text, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -12,6 +12,7 @@ class Servico(Base):
     __tablename__ = "servicos"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
     nome: Mapped[str] = mapped_column(String(120))
     preco: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
     duracao_min: Mapped[int] = mapped_column(Integer)
