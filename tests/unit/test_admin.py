@@ -77,3 +77,61 @@ def test_assinante_suspenso_nao_acessa_painel(client_autenticado, tenant, sessio
 
     r = client_autenticado.get("/painel")
     assert r.status_code == 403
+
+
+def test_tenant_novo_mostra_prazo_de_trial(client_admin_autenticado, tenant):
+    r = client_admin_autenticado.get("/admin/tenants")
+    assert r.status_code == 200
+    assert "expira" in r.text
+
+
+def test_trial_expirado_aparece_marcado(client_admin_autenticado, tenant, session):
+    from datetime import timedelta
+
+    from app.core.config import settings
+
+    tenant.criado_em = tenant.criado_em - timedelta(days=settings.trial_dias + 1)
+    session.commit()
+    r = client_admin_autenticado.get("/admin/tenants")
+    assert "expirado" in r.text
+
+
+def test_detalhe_tenant_mostra_atividade(client_admin_autenticado, tenant):
+    r = client_admin_autenticado.get(f"/admin/tenants/{tenant.id}")
+    assert r.status_code == 200
+    assert "Atividade" in r.text
+    assert "Nenhuma conversa ainda." in r.text
+
+
+def test_excluir_tenant_slug_errado_nao_apaga(client_admin_autenticado, tenant, session):
+    r = client_admin_autenticado.post(
+        f"/admin/tenants/{tenant.id}/excluir",
+        data={"slug": "slug-errado"},
+        follow_redirects=False,
+    )
+    assert r.status_code == 303
+    session.refresh(tenant)
+    assert session.get(Tenant, tenant.id) is not None
+
+
+def test_excluir_tenant_slug_certo_apaga_tudo(client_admin_autenticado, tenant, session):
+    from app.models import Cliente, Conversa
+
+    cliente = Cliente(tenant_id=tenant.id, telefone="5511999990000")
+    session.add(cliente)
+    session.flush()
+    conversa = Conversa(tenant_id=tenant.id, cliente_id=cliente.id)
+    session.add(conversa)
+    session.commit()
+    conversa_id, cliente_id, tenant_id = conversa.id, cliente.id, tenant.id
+
+    slug = tenant.slug
+    r = client_admin_autenticado.post(
+        f"/admin/tenants/{tenant_id}/excluir", data={"slug": slug}, follow_redirects=False
+    )
+    assert r.status_code == 303
+    assert r.headers["location"].startswith("/admin/tenants")
+    session.expire_all()  # a exclusão aconteceu numa sessão separada (a da requisição)
+    assert session.get(Tenant, tenant_id) is None
+    assert session.get(Cliente, cliente_id) is None
+    assert session.get(Conversa, conversa_id) is None

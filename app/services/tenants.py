@@ -1,11 +1,29 @@
 """Consulta e gestão de tenants (rotas do n8n, do painel e do admin da plataforma)."""
 from datetime import date, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.models import (
+    Agendamento,
+    Aprendizado,
+    Cliente,
+    Configuracao,
+    Conversa,
+    Mensagem,
+    NoConhecimento,
+    Servico,
+    Usuario,
+)
 from app.models.tenant import StatusTenant, Tenant
+
+# Ordem de exclusão: dependentes antes de quem eles referenciam (nenhuma FK de tenant_id
+# tem ondelete=CASCADE), para não violar integridade referencial.
+_TABELAS_DEPENDENTES = (
+    Mensagem, Aprendizado, Agendamento, Conversa, Cliente, Servico, NoConhecimento,
+    Configuracao, Usuario,
+)
 
 
 class TenantInvalido(ValueError):
@@ -49,3 +67,14 @@ def trial_expira_em(tenant: Tenant) -> date | None:
     if tenant.status != StatusTenant.trial:
         return None
     return tenant.criado_em.date() + timedelta(days=settings.trial_dias)
+
+
+def excluir(session: Session, tenant_id: int) -> None:
+    """Apaga o tenant e todos os dados ligados a ele. Definitivo, sem volta."""
+    tenant = session.get(Tenant, tenant_id)
+    if tenant is None:
+        raise TenantInvalido("Tenant não encontrado.")
+    for modelo in _TABELAS_DEPENDENTES:
+        session.execute(delete(modelo).where(modelo.tenant_id == tenant_id))
+    session.delete(tenant)
+    session.flush()
