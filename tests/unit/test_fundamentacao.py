@@ -58,6 +58,20 @@ def test_milhar_e_decimal_equivalem():
     assert _sem("Fica R$ 1.300.", ["Valor 1200"]) == ["1.300"]
 
 
+def test_milhar_usa_so_a_leitura_junta():
+    assert _sem("Sai R$ 1.000.", ["Valor 1"]) == ["1.000"]
+    assert _sem("Sai R$ 200.", ["Valor R$ 1.200"]) == ["200"]
+    assert _sem("Sai R$ 1.200,50.", ["Valor 1200,50"]) == []
+    assert _sem("Sai R$ 1.200.", ["Valor 1", "200"]) == ["1.200"]
+    assert _sem("Sai R$ 1.200.", ["Valor R$ 1.200"]) == []
+
+
+def test_zero_nao_passa_de_graca():
+    assert _sem("Sai R$ 0.") == ["0"]
+    assert _sem("Sai R$ 0,00.") == ["0,00"]
+    assert _sem("Sai R$ 0,00.", ["gratuito: 0"]) == []
+
+
 def test_grupos_so_de_zeros_sao_ignorados_e_zeros_a_esquerda_equivalem():
     assert _sem("Sai R$ 120,00.", ["120"]) == []
     assert _sem("CEP 13418-050", ["13418-50"]) == []
@@ -101,7 +115,7 @@ def test_resposta_sem_numeros_nao_e_barrada():
 def test_corrida_enorme_de_digitos_nao_quebra():
     assert _sem("9" * 5000) == ["9" * 5000]
     assert _sem("9" * 5000, ["9" * 5000]) == []
-    assert _sem("0" * 5000) == []
+    assert _sem("0" * 5000) == ["0" * 5000]  # zero só vale se a fonte o tem
 
 
 # --- verificação de campos ------------------------------------------------------
@@ -162,3 +176,31 @@ def test_todo_campo_tem_frase_modelo_que_contem_o_valor(chave):
     frase = frases_modelo(valores, [chave])
     assert "valor 9" in frase
     assert campos_nao_respeitados(frase, valores, [chave]) == []
+
+
+def test_frase_modelo_nao_repete_a_palavra_de_abertura():
+    valores = dict.fromkeys((c.chave for c in fatos.CAMPOS), "")
+    valores["pagamento"] = "Aceitamos Pix e cartão."
+    valores["estacionamento"] = "Estacionamento próprio gratuito"
+    assert frases_modelo(valores, ["pagamento", "estacionamento"]) == (
+        "Aceitamos Pix e cartão. Estacionamento próprio gratuito."
+    )
+
+
+def test_frase_modelo_nao_poe_ponto_depois_de_link_ou_pontuacao():
+    valores = dict.fromkeys((c.chave for c in fatos.CAMPOS), "")
+    valores["mapa"] = "https://maps.exemplo.com/abc"
+    valores["site"] = "https://exemplo.com.br"
+    valores["atraso"] = "até 10 minutos!"
+    assert frases_modelo(valores, ["mapa", "site", "atraso"]) == (
+        "Link do mapa: https://maps.exemplo.com/abc Nosso site é https://exemplo.com.br "
+        "Sobre atraso: até 10 minutos!"
+    )
+
+
+def test_frase_modelo_respeita_o_limite_em_fim_de_frase():
+    valores = dict.fromkeys((c.chave for c in fatos.CAMPOS), "")
+    valores["endereco"] = "Rua A, 1"
+    valores["pagamento"] = "x" * 100
+    frase = frases_modelo(valores, ["endereco", "pagamento"], limite=60)
+    assert frase == "Nosso endereço é Rua A, 1."

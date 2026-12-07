@@ -32,23 +32,24 @@ _DATA_ISO = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _DIA = re.compile(r"\b(dia\s+)(\d{1,2})(?!\d|/\d)", re.IGNORECASE)
 
 
-def _valor(grupo: str) -> str | None:
-    """Grupo de dígitos sem zeros à esquerda (sem `int`: imune a corridas longas); só zeros
-    não conta."""
+def _valor(grupo: str, primeiro: bool = False) -> str | None:
+    """Grupo de dígitos sem zeros à esquerda (sem `int`: imune a corridas longas). Grupo só de
+    zeros após "," ou ":" ("00" de "9:00", "120,00") não conta; o primeiro grupo sempre conta
+    (zero é "0")."""
     limpo = grupo.lstrip("0")
-    return limpo or None
+    return limpo or ("0" if primeiro else None)
 
 
 def _candidatos(token: str) -> list[set[str]]:
-    """Leituras possíveis de um número escrito: grupos separados ("1.200" -> {1, 200}) e, se
-    parecer milhar, o valor junto ("1.200,50" -> {1200, 50})."""
-    separados = {v for g in _SEPARADORES.split(token) if (v := _valor(g))}
-    leituras = [separados]
+    """Leituras de um número escrito. Com padrão de milhar ("1.200", "1.200,50") vale SÓ a
+    leitura junta ({1200, 50}); senão, os grupos separados ("9:30" -> {9, 30})."""
     if _MILHAR.fullmatch(token):
         inteiro, _, decimal = token.partition(",")
-        junto = {v for g in (inteiro.replace(".", ""), decimal) if (v := _valor(g))}
-        leituras.append(junto)
-    return leituras
+        grupos = [inteiro.replace(".", ""), decimal]
+    else:
+        grupos = _SEPARADORES.split(token)
+    valores = {v for i, g in enumerate(grupos) if (v := _valor(g, primeiro=i == 0))}
+    return [valores]
 
 
 def _conhecidos(fontes: list[str]) -> set[str]:
@@ -167,14 +168,32 @@ def campos_nao_respeitados(resposta: str, campos: dict[str, str], pedidos: list[
 
 
 def _ponto(texto: str) -> str:
-    return texto if texto.endswith((".", "!", "?")) else texto + "."
+    """Ponto final, exceto depois de pontuação ou de link (o ponto viraria parte da URL)."""
+    if texto.endswith((".", "!", "?", ":", ";")) or "://" in texto.split()[-1]:
+        return texto
+    return texto + "."
 
 
-def frases_modelo(campos: dict[str, str], pedidos: list[str]) -> str:
-    """Resposta fixa, só com os valores cadastrados dos campos pedidos."""
-    partes = []
+def _sem_repetir(modelo: str, valor: str) -> str:
+    """Frase com a abertura do modelo, a não ser que o valor já comece pela mesma palavra."""
+    abertura = modelo.split("{v}")[0].split()[0]
+    if _chave(valor).startswith(_chave(abertura)):
+        return valor
+    return modelo.format(v=valor)
+
+
+def frases_modelo(campos: dict[str, str], pedidos: list[str], limite: int = 1000) -> str:
+    """Resposta fixa, só com os valores cadastrados dos campos pedidos. Nunca passa de `limite`
+    caracteres (corta em fim de frase; a primeira sempre entra)."""
+    partes: list[str] = []
     for c in pedidos:
         valor = " ".join(campos.get(c, "").split())
         if valor and c in _FRASES:
-            partes.append(_ponto(_FRASES[c].format(v=valor)))
-    return " ".join(partes)
+            partes.append(_ponto(_sem_repetir(_FRASES[c], valor)))
+    saida = ""
+    for parte in partes:
+        candidata = f"{saida} {parte}".strip()
+        if saida and len(candidata) > limite:
+            break
+        saida = candidata
+    return saida
