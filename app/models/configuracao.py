@@ -27,6 +27,8 @@ class Configuracao(Base):
     arvore_editada: Mapped[bool] = mapped_column(Boolean, default=False)
     # {"0": ["09:00","18:00"], ..., "6": null}: segunda=0 ... domingo=6; null = fechado
     horario_json: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # {chave: texto} com os dados do formulário "Dados do negócio" (endereço, contato etc.)
+    fatos_json: Mapped[str] = mapped_column(Text, default="", server_default="")
     atualizada_em: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )

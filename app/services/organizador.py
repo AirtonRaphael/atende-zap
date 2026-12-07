@@ -19,23 +19,22 @@ Receba o texto livre escrito pelo dono e devolva a base de conhecimento em árvo
 Regras:
 - Responda apenas com JSON puro, sem explicações, neste formato:
   {"nos": [{"titulo": "...", "conteudo": "...", "filhos": [ ... ]}], "lacunas": ["..."]}
+- Serviços, preços, horário de funcionamento, endereço, contato e formas de pagamento são \
+cadastrados em outro lugar, em formulário; este texto complementa esses dados (dúvidas \
+frequentes, explicações, preparo, cuidados e regras especiais). Organize o que o texto trouxer, \
+sem inventar nem completar o que faltar.
 - Preserve o conteúdo literalmente: não reescreva, não resuma, não arredonde nem altere \
 valores (preços, durações, horários, telefones, endereços, prazos). Não invente nada.
-- Mantenha a duração e o preço de cada serviço juntos, literalmente, no nó do próprio serviço \
-(por exemplo "Limpeza de pele": "R$ 120, 60 min").
-- Agrupe por assunto (por exemplo serviços, preços, horário de funcionamento, endereço, \
-formas de pagamento, regras de cancelamento).
+- Agrupe por assunto (por exemplo dúvidas frequentes, preparo para o atendimento, cuidados \
+depois, promoções).
 - Títulos curtos, de poucas palavras.
 - No máximo 3 níveis de profundidade (nó, filho, neto). O que não couber em subníveis \
 fica no conteúdo do nó.
 - Todo trecho do texto deve aparecer em algum nó.
-- Se o texto citar, dentro de outra frase, o endereço do negócio, telefone/WhatsApp, redes \
-sociais, site ou como chegar, crie TAMBÉM um nó próprio ("Endereço" e/ou "Contato") com esse \
-trecho copiado literalmente. Pode duplicar o trecho nos dois lugares.
-- Em "lacunas", liste em português os assuntos comuns que o texto não cobre, entre: preços, \
-duração de cada serviço, horário de funcionamento, endereço, contato (telefone/WhatsApp), \
-formas de pagamento, cancelamento e remarcação. \
-Cada item é uma frase curta, como "faltou: horário de funcionamento". \
+- Em "lacunas", liste em português os assuntos comuns que o texto não cobre, entre: dúvidas \
+frequentes dos clientes, preparo antes do atendimento, cuidados depois, contraindicações e \
+promoções. \
+Cada item é uma frase curta, como "faltou: contraindicações". \
 Se nada faltar, use lista vazia."""
 
 _NUMERO = re.compile(r"\d+(?:[.,:]\d+)*")

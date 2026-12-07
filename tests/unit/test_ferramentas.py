@@ -9,12 +9,12 @@ from app.core.config import settings
 from app.integrations.calendario import FakeCalendar
 from app.llm import ChamadaFerramenta
 from app.models import Agendamento, Cliente
-from app.services import conhecimento
+from app.services import conhecimento, servicos
 from app.services.conhecimento import No
 from app.services.ferramentas import FERRAMENTAS, Contexto, executar
 from tests.unit.horarios import gravar
 
-DUR = {"duracao_min": 60}
+DUR = {"servico": "Limpeza de pele"}
 FUSO = ZoneInfo("America/Sao_Paulo")
 AGORA = datetime(2026, 12, 9, 12, 0, tzinfo=FUSO)  # quarta
 TEL = "5511999990000"
@@ -25,6 +25,12 @@ def horario(session, monkeypatch):
     monkeypatch.setattr(settings, "agenda_fuso", "America/Sao_Paulo")
     monkeypatch.setattr(settings, "agenda_passo_min", 60)
     gravar(session, abre="18:00", fecha="21:00")
+    servicos.salvar_lista(session, [
+        {"nome": "Limpeza de pele", "preco": "120", "duracao_min": "60"},
+        {"nome": "Combo longo", "preco": "", "duracao_min": "120"},
+        {"nome": "Retoque", "preco": "30", "duracao_min": "15"},
+        {"nome": "Antigo", "preco": "30", "duracao_min": "60", "ativo": False},
+    ])
 
 
 def _ctx(session, cal, agora=AGORA):
@@ -41,15 +47,15 @@ def test_schemas():
         "consultar_horarios", "agendar", "transferir_para_humano", "consultar_informacoes"
     ]
     ag = FERRAMENTAS[1]["function"]["parameters"]
-    assert ag["required"] == ["data_hora", "duracao_min"]
+    assert ag["required"] == ["data_hora", "servico"]
     cons = FERRAMENTAS[0]["function"]["parameters"]
-    assert cons["required"] == ["data", "duracao_min"]
+    assert cons["required"] == ["data", "servico"]
     for params in (cons, ag):
-        dur = params["properties"]["duracao_min"]
-        assert dur["type"] == "integer"
-        assert dur["description"] == (
-            "Duração do serviço em minutos, conforme as informações do negócio"
-        )
+        assert "duracao_min" not in params["properties"]
+        assert params["properties"]["servico"] == {
+            "type": "string",
+            "description": "Nome do serviço, exatamente como na lista de serviços",
+        }
     assert "telefone" not in ag["properties"]
 
 
@@ -82,27 +88,65 @@ def test_consultar_dia_lotado(session, fake_cal):
     assert r == {"data": "2026-12-10", "livres": [], "motivo": "sem vagas"}
 
 
-def test_duracao_obrigatoria_e_limitada(session, fake_cal):
-    for ruim in (None, 14, 481, "abc", 0, -5, True, 60.5):
-        args = {"data": "2026-12-10"} | ({} if ruim is None else {"duracao_min": ruim})
-        assert "erro" in _run(_ctx(session, fake_cal), "consultar_horarios", args), ruim
-        args = {"data_hora": "2026-12-10T19:00"} | ({} if ruim is None else {"duracao_min": ruim})
-        assert "erro" in _run(_ctx(session, fake_cal), "agendar", args), ruim
+def test_servico_obrigatorio_e_do_catalogo(session, fake_cal):
+    for ruim in (None, "", "  ", 60, True, "Inexistente", "Antigo"):
+        extra = {} if ruim is None else {"servico": ruim}
+        r = _run(_ctx(session, fake_cal), "consultar_horarios", {"data": "2026-12-10"} | extra)
+        assert "erro" in r, ruim
+        r = _run(_ctx(session, fake_cal), "agendar", {"data_hora": "2026-12-10T19:00"} | extra)
+        assert "erro" in r, ruim
     assert fake_cal.eventos == []
+
+
+def test_servico_nao_encontrado_lista_os_nomes_sem_quebrar(session, fake_cal):
+    esperado = {
+        "erro": "Serviço não encontrado",
+        "servicos": ["Limpeza de pele", "Combo longo", "Retoque"],
+    }
+    r = _run(_ctx(session, fake_cal), "consultar_horarios",
+             {"data": "2026-12-10", "servico": "Manicure"})
+    assert r == esperado
+    r = _run(_ctx(session, fake_cal), "agendar",
+             {"data_hora": "2026-12-10T19:00", "servico": "Manicure"})
+    assert r == esperado
+    assert fake_cal.eventos == []
+
+
+def test_servico_parecido_traz_sugestoes(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "consultar_horarios",
+             {"data": "2026-12-10", "servico": "Combo"})
+    assert "livres" in r  # "Combo" só pode ser o "Combo longo"
+    r = _run(_ctx(session, fake_cal), "consultar_horarios",
+             {"data": "2026-12-10", "servico": "Limpesa"})
+    assert r["erro"] == "Serviço não encontrado" and "Limpeza de pele" in r["servicos"]
+
+
+def test_servico_aceita_acento_e_caixa(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "consultar_horarios",
+             {"data": "2026-12-10", "servico": "LIMPEZA DE PELE"})
+    assert r["livres"] == ["18:00", "19:00", "20:00"]
 
 
 def test_duracao_longa_so_oferece_inicios_que_cabem(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "consultar_horarios",
-             {"data": "2026-12-10", "duracao_min": 120})
+             {"data": "2026-12-10", "servico": "Combo longo"})
     assert r["livres"] == ["18:00", "19:00"]
     r = _run(_ctx(session, fake_cal), "consultar_horarios",
-             {"data": "2026-12-10", "duracao_min": 15})
+             {"data": "2026-12-10", "servico": "Retoque"})
     assert r["livres"] == ["18:00", "19:00", "20:00"]  # grade de 60 neste teste
 
 
-def test_agendar_usa_a_duracao_informada(session, fake_cal):
+def test_agendar_usa_a_duracao_do_catalogo(session, fake_cal):
     r = _run(_ctx(session, fake_cal), "agendar",
-             {"data_hora": "2026-12-10T18:00", "duracao_min": 120})
+             {"data_hora": "2026-12-10T18:00", "servico": "Combo longo"})
+    assert r["ok"] is True
+    ag = session.scalars(select(Agendamento)).one()
+    assert (ag.fim - ag.inicio).total_seconds() == 120 * 60
+
+
+def test_duracao_min_enviada_pelo_modelo_e_ignorada(session, fake_cal):
+    r = _run(_ctx(session, fake_cal), "agendar",
+             {"data_hora": "2026-12-10T18:00", "servico": "Combo longo", "duracao_min": 15})
     assert r["ok"] is True
     ag = session.scalars(select(Agendamento)).one()
     assert (ag.fim - ag.inicio).total_seconds() == 120 * 60
@@ -294,6 +338,6 @@ def test_outro_cliente_no_mesmo_horario_continua_em_conflito(session, fake_cal):
 
 def test_mesmo_cliente_em_inicio_diferente_que_sobrepoe_e_conflito(session, fake_cal):
     ctx = _ctx(session, fake_cal)
-    _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T18:00", "duracao_min": 120})
+    _run(ctx, "agendar", {"data_hora": "2026-12-10T18:00", "servico": "Combo longo"})
     r = _run(ctx, "agendar", {**DUR, "data_hora": "2026-12-10T19:00"})
     assert r == {"erro": "Horário indisponível"}  # regra: só o mesmo início é idempotente

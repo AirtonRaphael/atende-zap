@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient, CalendarError
 from app.llm import ChamadaFerramenta
-from app.services import conhecimento, horario
+from app.services import conhecimento, horario, servicos
 from app.services.agenda import (
     HorarioIndisponivel,
     HorarioInvalido,
@@ -57,34 +57,34 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrigatorios: list[str])
     }
 
 
-_DURACAO = {
-    "type": "integer",
-    "description": "Duração do serviço em minutos, conforme as informações do negócio",
+_SERVICO = {
+    "type": "string",
+    "description": "Nome do serviço, exatamente como na lista de serviços",
 }
 
 FERRAMENTAS: list[dict] = [
     _ferramenta(
         "consultar_horarios",
-        "Lista os horários livres para agendar um serviço com a duração informada, em um dia. "
+        "Lista os horários livres para agendar um serviço (a duração vem do cadastro), em um dia. "
         "Se vier vazio, o resultado traz o 'motivo' (e, para dia fechado, os 'dias_abertos').",
         {
             "data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"},
-            "duracao_min": _DURACAO,
+            "servico": _SERVICO,
         },
-        ["data", "duracao_min"],
+        ["data", "servico"],
     ),
     _ferramenta(
         "agendar",
-        "Agenda um serviço, com a duração informada, para o cliente desta conversa.",
+        "Agenda um serviço do cadastro para o cliente desta conversa.",
         {
             "data_hora": {
                 "type": "string",
                 "description": "AAAA-MM-DDTHH:MM, horário local",
             },
-            "duracao_min": _DURACAO,
+            "servico": _SERVICO,
             "nome": {"type": "string", "description": "Nome do cliente"},
         },
-        ["data_hora", "duracao_min"],
+        ["data_hora", "servico"],
     ),
     _ferramenta(
         "transferir_para_humano",
@@ -117,21 +117,20 @@ def _texto(args: dict, chave: str) -> str:
     return valor.strip()
 
 
-DURACAO_MIN, DURACAO_MAX = 15, 480
+class _ServicoNaoEncontrado(Exception):
+    """O modelo errou o nome do serviço: vira resposta da ferramenta, não falha."""
+
+    def __init__(self, nomes: list[str]) -> None:
+        self.nomes = nomes
 
 
-def _duracao(args: dict) -> int:
-    valor = args.get("duracao_min")
-    if isinstance(valor, str) and valor.strip().isdigit():
-        valor = int(valor.strip())
-    if isinstance(valor, bool) or not isinstance(valor, int) or not (
-        DURACAO_MIN <= valor <= DURACAO_MAX
-    ):
-        raise _ArgumentoInvalido(
-            f"Informe 'duracao_min' em minutos ({DURACAO_MIN} a {DURACAO_MAX}), "
-            "conforme as informações do negócio"
-        )
-    return valor
+def _servico(ctx: Contexto, args: dict) -> servicos.Servico:
+    nome = _texto(args, "servico")
+    achado = servicos.buscar(ctx.session, nome)
+    if achado is None:
+        proximos = servicos.sugestoes(ctx.session, nome)
+        raise _ServicoNaoEncontrado(proximos or [s.nome for s in servicos.listar(ctx.session)])
+    return achado
 
 
 def _consultar(ctx: Contexto, args: dict) -> dict:
@@ -139,7 +138,7 @@ def _consultar(ctx: Contexto, args: dict) -> dict:
         dia = date.fromisoformat(_texto(args, "data"))
     except ValueError:
         raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
-    duracao = _duracao(args)
+    duracao = _servico(ctx, args).duracao_min
     livres = horarios_livres(ctx.session, ctx.calendario, dia, duracao, agora=ctx.agora)
     resposta: dict = {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
     if not livres:
@@ -159,7 +158,7 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
         inicio = datetime.strptime(_texto(args, "data_hora"), "%Y-%m-%dT%H:%M")
     except ValueError:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
-    duracao = _duracao(args)
+    duracao = _servico(ctx, args).duracao_min
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
     existente = agenda_proprio(ctx.session, ctx.telefone, inicio)
     if existente is not None:  # o modelo repetiu o pedido: confirma a reserva que já existe
@@ -229,6 +228,8 @@ def executar(ctx: Contexto, chamada: ChamadaFerramenta) -> str:
         return _json(funcao(ctx, args))
     except _ArgumentoInvalido as e:
         return _json({"erro": str(e)})
+    except _ServicoNaoEncontrado as e:
+        return _json({"erro": "Serviço não encontrado", "servicos": e.nomes})
     except (HorarioInvalido, HorarioIndisponivel) as e:
         return _json({"erro": str(e)})
     except CalendarError:

@@ -15,12 +15,12 @@ from app.models import Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Direcao, Origem
 from app.schemas.mensagem import MensagemEntrada
-from app.services import conversa
+from app.services import conversa, servicos
 from app.services.conversa import RESPOSTA_ERRO_LLM
 from app.services.handoff import TEXTO_TRANSFERENCIA, TEXTO_TRANSFERENCIA_PEDIDO
 from tests.unit.demo_conhecimento import publicar_demo
 
-DUR = {"duracao_min": 60}
+DUR = {"servico": "Limpeza de pele"}
 
 TEL = "5511999990000"
 
@@ -199,6 +199,7 @@ def test_erro_de_banco_na_ferramenta_nao_perde_mensagens(
         s.add(Cliente(telefone=TEL))  # viola o unique: a sessão fica pendente de rollback
         s.flush()
 
+    servicos.salvar_lista(session, [{"nome": "Limpeza de pele", "duracao_min": "60"}])
     monkeypatch.setattr("app.services.ferramentas.horarios_livres", quebra)
     chamada = ChamadaFerramenta("c1", "consultar_horarios", {**DUR, "data": "2026-12-10"})
     fake_llm._fila.extend([
