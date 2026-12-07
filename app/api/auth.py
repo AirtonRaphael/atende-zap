@@ -11,11 +11,13 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.core.jwt import TokenInvalido, decodificar, gerar_access_token, gerar_refresh_token
 from app.db.session import get_session
+from app.api.painel import versao_estatica
 from app.models.usuario import RoleUsuario, Usuario
 from app.services import usuarios
 
 router = APIRouter(tags=["auth"])
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
+templates.env.globals["versao_estatica"] = versao_estatica
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
