@@ -33,57 +33,71 @@ migrações `0007` (base de conhecimento), `0008` (hora da transferência para a
 
 - O FAQ antigo foi convertido para o texto livre de **Configurações > Informações**.
 - O bot só responde sobre o negócio depois que uma árvore for **publicada**. Até lá, ele
-  transfere as perguntas sobre o negócio para uma pessoa (o horário de funcionamento ele já
+  transfere as perguntas sobre o negócio para uma pessoa (os Dados do negócio ele já
   conhece). Abra Informações, clique em
   **Organizar**, confira o rascunho e **Publique**.
 - O seed de demonstração (pizzaria) foi removido; `make seed` só garante a linha de configuração.
 
-## Base de conhecimento e aprendizados
+## Dados do negócio e base de conhecimento
 
-Em **Painel > Configurações > Informações** você mantém tudo o que o bot precisa saber sobre o
-negócio (serviços, preços, horários, endereço, pagamento, regras de cancelamento).
+São duas telas com papéis diferentes:
+
+- **Painel > Configurações > Dados do negócio** é a **fonte autoritativa**. O que é importante e
+  fácil de errar fica em formulário: endereço, ponto de referência, link do mapa, telefone,
+  Instagram, site, formas de pagamento, cancelamento e remarcação, tolerância de atraso,
+  convênios, estacionamento, **horário de funcionamento** e a tabela de **serviços** (nome,
+  preço, duração, descrição e ativo). O bot recebe esses dados no prompt, antes de tudo, e eles
+  valem mais do que o texto livre. Vale assim que você clica em salvar, sem precisar publicar.
+  Campo vazio aparece para o bot como "(não cadastrado)": se o cliente perguntar por ele, o bot
+  transfere para uma pessoa em vez de inventar.
+- **Painel > Configurações > Informações** é o **complemento**: texto livre organizado em
+  árvore para dúvidas frequentes, preparo, cuidados e explicações.
+
+Em **Informações**:
 
 1. Escreva ou cole o **texto livre** e salve.
 2. Clique em **Organizar**: a IA monta um rascunho em árvore de tópicos.
-3. Confira o rascunho, as **lacunas** apontadas e o **alerta de números** (valores e horários
-   que estão no texto livre mas faltam no rascunho gerado). Edite os tópicos se precisar.
+3. Confira o rascunho, as **lacunas** apontadas (assuntos comuns que o texto não cobre) e o
+   **alerta de números** (valores e horários que estão no texto livre mas faltam no rascunho
+   gerado). Edite os tópicos se precisar.
 4. Clique em **Publicar**. O bot só usa a árvore publicada; antes da primeira publicação ele
-   transfere as perguntas sobre o negócio para uma pessoa (exceto o horário de funcionamento,
-   que o bot já conhece sem precisar publicar).
+   transfere as perguntas que dependem dela para uma pessoa (os Dados do negócio ele já conhece
+   sem precisar publicar).
 
 Configuração do **Organizar** (`.env`): `ORGANIZADOR_MAX_TOKENS` (padrão `16000`, teto de
 tokens de saída) e `ORGANIZADOR_TIMEOUT` (padrão `180`, segundos). Alguns provedores e modelos
 limitam a saída a menos que isso (por exemplo, modelos da Groq e do Gemini): se o Organizar
 falhar com erro 400, diminua `ORGANIZADOR_MAX_TOKENS`.
 
-**Horário de funcionamento** (bloco no topo da aba Informações): dias e horário de abrir e de
-fechar. É a fonte única: a agenda só oferece horários dentro dele e o bot recebe o mesmo horário
-no prompt (ele vale mais que o texto livre, se os dois discordarem). Vale assim que você clica em
-**Salvar horário**, sem precisar publicar. `AGENDA_ABRE`, `AGENDA_FECHA` e `AGENDA_DIAS` do `.env`
-só preenchem o valor inicial.
+**Horário de funcionamento** (aba Dados do negócio): dias e horário de abrir e de fechar. É a
+fonte única: a agenda só oferece horários dentro dele e o bot recebe o mesmo horário no prompt.
+`AGENDA_ABRE`, `AGENDA_FECHA` e `AGENDA_DIAS` do `.env` só preenchem o valor inicial.
 
-**Duração de cada serviço**: fica no texto livre, junto do preço (ex.: "Limpeza de pele: R$ 120,
-60 min"). O bot lê a duração do serviço nas informações e a passa à agenda, que só oferece inícios
-em que o serviço inteiro cabe no expediente e está livre. Se a duração de um serviço não estiver
-nas informações, o bot não chuta: chama uma pessoa. O **Organizar** mantém duração e preço juntos
-e avisa quando falta a duração. No `.env`, `AGENDA_PASSO_MIN` (padrão `30`) é a grade dos inícios
-possíveis a partir da hora de abrir, e `AGENDA_DURACAO_MIN` (padrão `60`) é só a duração usada
-quando quem agenda não informa uma (por exemplo, chamadas diretas à API REST).
+**Serviços** (aba Dados do negócio): a duração de cada serviço vem da tabela, não mais do texto
+livre. O bot só agenda serviço que esteja na tabela: ele passa o nome do serviço às ferramentas e
+a agenda usa a duração cadastrada, oferecendo só inícios em que o serviço inteiro cabe no
+expediente e está livre. Pedido de serviço fora da lista vai para uma pessoa. Preço vazio vira
+"sob consulta". No `.env`, `AGENDA_PASSO_MIN` (padrão `30`) é a grade dos inícios possíveis a
+partir da hora de abrir, e `AGENDA_DURACAO_MIN` (padrão `60`) é só a duração usada quando quem
+agenda não informa uma (por exemplo, chamadas diretas à API REST).
 
-> **Atualizando uma instalação existente:** a migração `0010` (`alembic upgrade head`) copia o
-> horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara).
-> Depois disso, edite o horário no painel; mudar o `.env` não altera mais nada.
+> **Atualizando uma instalação existente:** rode `make migrate`. A migração `0010` copia o
+> horário atual do `.env` para o banco (a `0011` remove a duração global que a `0010` criara) e a
+> `0012` cria o campo dos dados do negócio e a tabela de serviços. **Cadastre os serviços** em
+> Dados do negócio: enquanto a tabela estiver vazia, o bot não agenda e transfere os pedidos de
+> agendamento para uma pessoa. O horário agora fica em Dados do negócio (saiu de Informações); o
+> endereço e o contato que estavam no texto livre devem ser copiados para o formulário, que é o
+> que o bot trata como oficial.
 
 **Proteção contra dados inventados**: o prompt manda o bot copiar endereço, preço, horário etc.
-literalmente das informações (ou chamar uma pessoa se não achar). Além disso, antes de enviar uma
-resposta, o código confere sem chamar a IA se os **números** dela (endereço, preço, horários)
-aparecem nas informações, nos resultados das ferramentas, na conversa ou são uma data próxima
-(de ontem a 60 dias); se algum número não tiver origem, a resposta não é enviada e a conversa é
-transferida para uma pessoa (nada do texto vai para o log). Limites: nomes sem dígitos (uma rua
-inventada) não são pegos, e um número que por acaso exista em outro ponto das informações passa.
-Modelos mais fracos inventam mais: se isso acontecer, escolha um modelo mais forte em
-**Configurações > IA**. Para o endereço e o contato, o **Organizar** cria nós próprios
-("Endereço", "Contato") e avisa quando faltam.
+literalmente dos Dados do negócio e das informações (ou chamar uma pessoa se não achar), e dá
+prioridade ao formulário quando os dois discordam. Além disso, antes de enviar uma resposta, o
+código confere sem chamar a IA se os **números** dela (endereço, preço, horários) aparecem nas
+informações, nos resultados das ferramentas, na conversa ou são uma data próxima (de ontem a 60
+dias); se algum número não tiver origem, a resposta não é enviada e a conversa é transferida para
+uma pessoa (nada do texto vai para o log). Limites: nomes sem dígitos (uma rua inventada) não são
+pegos, e um número que por acaso exista em outro ponto das informações passa. Modelos mais fracos
+inventam mais: se isso acontecer, escolha um modelo mais forte em **Configurações > IA**.
 
 **Aprendizados** (aba Aprendizados): quando uma pessoa atende e depois clica em **Devolver para
 o bot**, as respostas dela viram aprendizados pendentes. Você aprova (podendo editar o texto) ou
