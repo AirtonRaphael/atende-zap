@@ -3,7 +3,6 @@
 As telas de Configurações ficam em `painel_config`; o layout (barra lateral) é comum."""
 import logging
 import re
-import secrets
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import parse_qs, urlsplit
@@ -11,18 +10,18 @@ from urllib.parse import parse_qs, urlsplit
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import criar_whatsapp, get_llm, get_whatsapp_http
+from app.api.deps import criar_whatsapp, exigir_tenant_ativo, get_llm, get_whatsapp_http
 from app.core.config import settings
 from app.db.session import get_session
 from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM
 from app.models import Aprendizado, Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
+from app.models.tenant import Tenant
 from app.services import aprendizado, configuracao, handoff, painel_conversas, prontidao
 
 logger = logging.getLogger(__name__)
@@ -40,22 +39,6 @@ def versao_estatica(nome: str) -> int:
 
 
 templates.env.globals["versao_estatica"] = versao_estatica
-basic = HTTPBasic(realm="Painel")
-
-
-def autenticar(cred: Annotated[HTTPBasicCredentials, Depends(basic)]) -> str:
-    senha = settings.painel_senha
-    ok = bool(senha) and (
-        secrets.compare_digest(cred.username.encode(), settings.painel_usuario.encode())
-        & secrets.compare_digest(cred.password.encode(), senha.encode())
-    )
-    if not ok:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED,
-            "Credenciais inválidas",
-            headers={"WWW-Authenticate": 'Basic realm="Painel"'},
-        )
-    return cred.username
 
 
 def _origem(url: str) -> str:
@@ -79,9 +62,10 @@ def proteger_csrf(request: Request) -> None:
 
 
 router = APIRouter(
-    prefix="/painel", tags=["painel"], dependencies=[Depends(autenticar), Depends(proteger_csrf)]
+    prefix="/painel", tags=["painel"], dependencies=[Depends(proteger_csrf)]
 )
 SessionDep = Annotated[Session, Depends(get_session)]
+TenantDep = Annotated[Tenant, Depends(exigir_tenant_ativo)]
 
 
 BARRA_MAX = painel_conversas.BARRA_MAX
@@ -99,20 +83,20 @@ def filtro_da_requisicao(request: Request, status: str | None = None) -> str:
     return normalizar_filtro(request.cookies.get(COOKIE_FILTRO))
 
 
-def barra_lateral(session: Session, filtro: str = "todas") -> list[dict]:
-    return painel_conversas.barra_lateral(session, filtro)
+def barra_lateral(session: Session, tenant_id: int, filtro: str = "todas") -> list[dict]:
+    return painel_conversas.barra_lateral(session, tenant_id, filtro)
 
 
-def contexto(session: Session, request: Request, **extra) -> dict:
+def contexto(session: Session, tenant_id: int, request: Request, **extra) -> dict:
     """Dados comuns a todas as telas: nome do negócio e barra lateral (com o filtro do cookie)."""
     filtro = filtro_da_requisicao(request)
     return {
-        "negocio": configuracao.obter(session).negocio_nome,
-        "barra": barra_lateral(session, filtro),
+        "negocio": configuracao.obter(session, tenant_id).negocio_nome,
+        "barra": barra_lateral(session, tenant_id, filtro),
         "filtro_barra": filtro,
-        "contagens": painel_conversas.contagens(session),
-        "avisos_config": prontidao.avisos(session),
-        "aprendizados_pendentes": aprendizado.contar_pendentes(session),
+        "contagens": painel_conversas.contagens(session, tenant_id),
+        "avisos_config": prontidao.avisos(session, tenant_id),
+        "aprendizados_pendentes": aprendizado.contar_pendentes(session, tenant_id),
         **extra,
     }
 
@@ -121,32 +105,34 @@ def contexto(session: Session, request: Request, **extra) -> dict:
 def lista(
     request: Request,
     session: SessionDep,
+    tenant: TenantDep,
     filtro_q: Annotated[str | None, Query(alias="status")] = None,
 ):
     """Sem lista própria: abre a conversa do topo da barra lateral (ou mostra o estado vazio)."""
     filtro = filtro_da_requisicao(request, filtro_q)
-    topo = barra_lateral(session, filtro)[:1]
+    topo = barra_lateral(session, tenant.id, filtro)[:1]
     if topo:
         return RedirectResponse(
             f"/painel/conversas/{topo[0]['conversa'].id}", status.HTTP_303_SEE_OTHER
         )
     return templates.TemplateResponse(
-        request, "lista.html", contexto(session, request, filtro=filtro)
+        request, "lista.html", contexto(session, tenant.id, request, filtro=filtro)
     )
 
 
-def _conversa_ou_404(session: Session, conversa_id: int) -> Conversa:
+def _conversa_ou_404(session: Session, tenant_id: int, conversa_id: int) -> Conversa:
     conversa = session.get(Conversa, conversa_id)
-    if conversa is None:
+    if conversa is None or conversa.tenant_id != tenant_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversa não encontrada")
     return conversa
 
 
 @router.get("/conversas/{conversa_id}", response_class=HTMLResponse)
 def detalhe(
-    request: Request, conversa_id: int, session: SessionDep, msg: str | None = None
+    request: Request, conversa_id: int, session: SessionDep, tenant: TenantDep,
+    msg: str | None = None,
 ) -> HTMLResponse:
-    conversa = _conversa_ou_404(session, conversa_id)
+    conversa = _conversa_ou_404(session, tenant.id, conversa_id)
     aviso = None
     if msg == "aprendizados":  # texto fixo; só o número vem do banco, nunca da URL
         n = session.scalar(
@@ -165,6 +151,7 @@ def detalhe(
         "conversa.html",
         contexto(
             session,
+            tenant.id,
             request,
             conversa=conversa,
             cliente=session.get(Cliente, conversa.cliente_id),
@@ -178,18 +165,19 @@ def detalhe(
 
 @router.post("/conversas/{conversa_id}/devolver-bot")
 def devolver_bot(
-    conversa_id: int, session: SessionDep, llm: Annotated[LLM, Depends(get_llm)]
+    conversa_id: int, session: SessionDep, tenant: TenantDep,
+    llm: Annotated[LLM, Depends(get_llm)],
 ) -> RedirectResponse:
-    conversa = _conversa_ou_404(session, conversa_id)
+    conversa = _conversa_ou_404(session, tenant.id, conversa_id)
     criados = 0
     if conversa.status == StatusConversa.humano:
         try:  # aprender com o atendimento nunca impede de devolver a conversa
-            criados = aprendizado.gerar_ao_devolver(session, llm, conversa)
+            criados = aprendizado.gerar_ao_devolver(session, tenant.id, llm, conversa)
         except Exception:
             session.rollback()
             logger.warning("Falha ao gerar aprendizados da conversa %s", conversa_id)
             criados = 0
-        conversa = _conversa_ou_404(session, conversa_id)
+        conversa = _conversa_ou_404(session, tenant.id, conversa_id)
         handoff.devolver_bot(conversa)
         session.commit()
     destino = f"/painel/conversas/{conversa_id}" + ("?msg=aprendizados" if criados else "")
@@ -219,11 +207,12 @@ Formulario = Annotated[dict[str, str], Depends(_formulario)]
 def enviar_mensagem(
     conversa_id: int,
     session: SessionDep,
+    tenant: TenantDep,
     http: HttpDep,
     form: Formulario,
 ) -> JSONResponse:
     """Atendente responde pelo painel: assume a conversa, envia pela Meta e grava."""
-    conversa = _conversa_ou_404(session, conversa_id)
+    conversa = _conversa_ou_404(session, tenant.id, conversa_id)
     texto = form.get("texto", "").strip()
     if not 1 <= len(texto) <= TEXTO_MAX:
         raise HTTPException(422, "Texto de 1 a 4096 caracteres")
@@ -235,22 +224,22 @@ def enviar_mensagem(
     # Se a Meta recusar o envio abaixo, a conversa fica em `humano` de propósito: o atendente
     # assumiu, o erro aparece na tela e "Devolver para o bot" continua disponível.
     try:
-        whatsapp = criar_whatsapp(configuracao.obter(session), http)
+        whatsapp = criar_whatsapp(configuracao.obter(session, tenant.id), http)
         wamid = whatsapp.enviar_texto(cliente.telefone, texto)
     except WhatsAppError as e:
         erro = ERRO_JANELA_24H if e.codigo == CODIGO_FORA_DA_JANELA else e.mensagem
         return JSONResponse({"ok": False, "erro": erro})
-    mensagem = painel_conversas.registrar_mensagem_humana(session, conversa, texto, wamid)
+    mensagem = painel_conversas.registrar_mensagem_humana(session, tenant.id, conversa, texto, wamid)
     session.commit()
     return JSONResponse({"ok": True, "id": mensagem.id})
 
 
 @router.get("/conversas/{conversa_id}/novas")
 def novas_mensagens(
-    request: Request, conversa_id: int, session: SessionDep, depois: int = 0
+    request: Request, conversa_id: int, session: SessionDep, tenant: TenantDep, depois: int = 0
 ) -> JSONResponse:
     """Mensagens com id maior que `depois` (HTML pronto) e o status atual da conversa."""
-    conversa = _conversa_ou_404(session, conversa_id)
+    conversa = _conversa_ou_404(session, tenant.id, conversa_id)
     mensagens = session.scalars(
         select(Mensagem)
         .where(Mensagem.conversa_id == conversa_id, Mensagem.id > depois)
@@ -264,6 +253,7 @@ def novas_mensagens(
 def barra(
     request: Request,
     session: SessionDep,
+    tenant: TenantDep,
     ativa: str = "",
     filtro_q: Annotated[str | None, Query(alias="status")] = None,
 ) -> HTMLResponse:
@@ -274,9 +264,9 @@ def barra(
         request,
         "_barra_lista.html",
         {
-            "barra": barra_lateral(session, filtro),
+            "barra": barra_lateral(session, tenant.id, filtro),
             "ativa_id": ativa_id,
             "filtro_barra": filtro,
-            "contagens": painel_conversas.contagens(session),
+            "contagens": painel_conversas.contagens(session, tenant.id),
         },
     )

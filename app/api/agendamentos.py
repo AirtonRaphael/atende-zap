@@ -6,16 +6,18 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import AwareDatetime
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_calendario
+from app.api.deps import exigir_tenant_ativo_slug, get_calendario
 from app.core.config import settings
 from app.db.session import get_session
 from app.integrations.calendario import CalendarClient, CalendarError
 from app.models import Agendamento, Cliente
+from app.models.tenant import Tenant
 from app.schemas.agendamento import AgendamentoEntrada, AgendamentoOut
 from app.services import agenda
 
 router = APIRouter(prefix="/agendamentos", tags=["agendamentos"])
 SessionDep = Annotated[Session, Depends(get_session)]
+TenantDep = Annotated[Tenant, Depends(exigir_tenant_ativo_slug)]
 
 
 def _out(a: Agendamento, c: Cliente) -> AgendamentoOut:
@@ -28,17 +30,19 @@ def _out(a: Agendamento, c: Cliente) -> AgendamentoOut:
     )
 
 
-@router.post("", response_model=AgendamentoOut, status_code=status.HTTP_201_CREATED)
+@router.post("/{tenant_slug}", response_model=AgendamentoOut, status_code=status.HTTP_201_CREATED)
 def criar(
     dados: AgendamentoEntrada,
     session: SessionDep,
+    tenant: TenantDep,
     calendario: Annotated[CalendarClient, Depends(get_calendario)],
 ) -> AgendamentoOut:
     """Idempotente: o mesmo cliente pedindo o mesmo intervalo de novo recebe a reserva que já
     existe (também 201); mesmo início com outra duração é 409."""
     try:
         reserva = agenda.agendar(
-            session, calendario, dados.telefone, dados.inicio, dados.nome, dados.duracao_min
+            session, tenant.id, calendario, dados.telefone, dados.inicio, dados.nome,
+            dados.duracao_min,
         )
     except agenda.HorarioInvalido as e:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(e)) from e
@@ -49,10 +53,11 @@ def criar(
     return _out(reserva.agendamento, reserva.cliente)
 
 
-@router.get("", response_model=list[AgendamentoOut])
+@router.get("/{tenant_slug}", response_model=list[AgendamentoOut])
 def listar(
-    session: SessionDep, telefone: str | None = None, a_partir: AwareDatetime | None = None
+    session: SessionDep, tenant: TenantDep, telefone: str | None = None,
+    a_partir: AwareDatetime | None = None,
 ) -> list[AgendamentoOut]:
     """Por padrão, só os futuros."""
     inicio = a_partir or datetime.now(UTC)
-    return [_out(a, c) for a, c in agenda.listar(session, telefone, inicio)]
+    return [_out(a, c) for a, c in agenda.listar(session, tenant.id, telefone, inicio)]

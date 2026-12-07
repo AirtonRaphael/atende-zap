@@ -14,15 +14,8 @@ from app.models.mensagem import Direcao, Origem
 from app.services import aprendizado, configuracao, conhecimento, organizador
 from app.services.conhecimento import PUBLICADO
 
-AUTH = ("admin", "segredo-teste")
 BASE = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 PAR = {"pergunta": "Aceitam Pix?", "resposta": "Sim, aceitamos Pix.", "caminho": "Pagamento"}
-
-
-@pytest.fixture(autouse=True)
-def preparo(monkeypatch):
-    monkeypatch.setattr(settings, "painel_usuario", AUTH[0])
-    monkeypatch.setattr(settings, "painel_senha", AUTH[1])
 
 
 def _conversa(session, tenant_id, humano=True):
@@ -89,13 +82,12 @@ def test_sem_mensagem_humana_nao_chama_ia(session, tenant):
     assert llm.chamadas == []
 
 
-@pytest.mark.skip(reason="rota ainda não migrada para tenant_id — próxima entrega: deps.py + rotas")
-def test_falha_da_ia_nao_impede_devolver(session, tenant, client):
+def test_falha_da_ia_nao_impede_devolver(session, tenant, client_autenticado):
     conv = _conversa(session, tenant.id)
     assert aprendizado.gerar_ao_devolver(session, tenant.id, FakeLLM([LLMError("x")]), conv) == 0
     assert aprendizado.gerar_ao_devolver(session, tenant.id, FakeLLM(["isso não é json"]), conv) == 0
     fastapi_app.dependency_overrides[get_llm] = lambda: FakeLLM([LLMError("x")])
-    r = client.post(f"/painel/conversas/{conv.id}/devolver-bot", auth=AUTH, follow_redirects=False)
+    r = client_autenticado.post(f"/painel/conversas/{conv.id}/devolver-bot", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == f"/painel/conversas/{conv.id}"
     session.refresh(conv)
     assert conv.status == StatusConversa.bot
@@ -184,11 +176,10 @@ def test_pendentes_sao_isolados_por_tenant(session, tenant):
     assert aprendizado.contar_pendentes(session, tenant.id) == 1
 
 
-@pytest.mark.skip(reason="rota ainda não migrada para tenant_id — próxima entrega: deps.py + rotas")
-def test_aba_aprendizados_lista_pendentes(client, session, tenant):
+def test_aba_aprendizados_lista_pendentes(client_autenticado, session, tenant):
     conv = _conversa(session, tenant.id)
     _pendente(session, tenant.id, conv, pergunta="<b>Pix?</b>", resposta="Sim")
-    html = client.get("/painel/configuracoes/aprendizados", auth=AUTH).text
+    html = client_autenticado.get("/painel/configuracoes/aprendizados").text
     assert "&lt;b&gt;Pix?&lt;/b&gt;" in html and "<b>Pix?</b>" not in html
     assert f"/painel/conversas/{conv.id}" in html
     assert "/aprovar" in html and "/descartar" in html
@@ -196,31 +187,29 @@ def test_aba_aprendizados_lista_pendentes(client, session, tenant):
     assert "Configurações" in barra and 'class="contador"' in barra
 
 
-@pytest.mark.skip(reason="rota ainda não migrada para tenant_id — próxima entrega: deps.py + rotas")
-def test_aprovar_e_descartar_pelo_painel(client, session, tenant):
+def test_aprovar_e_descartar_pelo_painel(client_autenticado, session, tenant):
     conv = _conversa(session, tenant.id)
     a, b = _pendente(session, tenant.id, conv), _pendente(session, tenant.id, conv, pergunta="Outra?")
-    r = client.post(
-        f"/painel/aprendizados/{a.id}/aprovar", auth=AUTH, follow_redirects=False,
+    r = client_autenticado.post(
+        f"/painel/aprendizados/{a.id}/aprovar", follow_redirects=False,
         content="pergunta=Pix%3F&resposta=Sim&caminho=Pagamento",
         headers={"content-type": "application/x-www-form-urlencoded"},
     )
     assert r.status_code == 303
-    r = client.post(f"/painel/aprendizados/{b.id}/descartar", auth=AUTH, follow_redirects=False)
+    r = client_autenticado.post(f"/painel/aprendizados/{b.id}/descartar", follow_redirects=False)
     assert r.status_code == 303
     session.expire_all()
     assert session.get(Aprendizado, a.id).status == "aprovado"
     assert session.get(Aprendizado, b.id).status == "descartado"
 
 
-@pytest.mark.skip(reason="rota ainda não migrada para tenant_id — próxima entrega: deps.py + rotas")
-def test_aprovar_com_erro_mostra_de_novo_o_que_o_dono_editou(client, session, tenant):
+def test_aprovar_com_erro_mostra_de_novo_o_que_o_dono_editou(client_autenticado, session, tenant):
     conv = _conversa(session, tenant.id)
     configuracao.obter(session, tenant.id).informacoes_texto = "x" * conhecimento.TEXTO_MAX
     session.commit()
     a = _pendente(session, tenant.id, conv)
-    r = client.post(
-        f"/painel/aprendizados/{a.id}/aprovar", auth=AUTH,
+    r = client_autenticado.post(
+        f"/painel/aprendizados/{a.id}/aprovar",
         data={"pergunta": "Pergunta editada?", "resposta": "Resposta <editada>",
               "caminho": "Caminho > Editado"},
     )
@@ -230,16 +219,15 @@ def test_aprovar_com_erro_mostra_de_novo_o_que_o_dono_editou(client, session, te
     assert PAR["resposta"] not in r.text
 
 
-@pytest.mark.skip(reason="rota ainda não migrada para tenant_id — próxima entrega: deps.py + rotas")
-def test_devolver_redireciona_com_aviso(client, session, tenant):
+def test_devolver_redireciona_com_aviso(client_autenticado, session, tenant):
     conv = _conversa(session, tenant.id)
     fastapi_app.dependency_overrides[get_llm] = lambda: FakeLLM([_json(PAR)])
-    r = client.post(f"/painel/conversas/{conv.id}/devolver-bot", auth=AUTH, follow_redirects=False)
+    r = client_autenticado.post(f"/painel/conversas/{conv.id}/devolver-bot", follow_redirects=False)
     assert r.status_code == 303
     assert r.headers["location"] == f"/painel/conversas/{conv.id}?msg=aprendizados"
-    html = client.get(r.headers["location"], auth=AUTH).text
+    html = client_autenticado.get(r.headers["location"]).text
     assert "1 aprendizado(s) para revisar em Configurações &gt; Aprendizados" in html
-    html = client.get(f"/painel/conversas/{conv.id}?msg=<script>", auth=AUTH).text
+    html = client_autenticado.get(f"/painel/conversas/{conv.id}?msg=<script>").text
     assert "<script>" not in html.split("<main")[1].split("<script")[0]
 
 

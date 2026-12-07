@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
 import app.models  # noqa: F401
-from app.api.deps import get_calendario, get_llm
+from app.api.deps import get_calendario, get_llm, get_llm_webhook
 from app.core.config import settings
 from app.db.base import Base
 from app.db.session import get_session
@@ -30,9 +30,10 @@ def pytest_collection_modifyitems(config, items):
 def _isolar_settings(monkeypatch):
     """Evita que o .env local do desenvolvedor vaze para os testes."""
     monkeypatch.setattr(settings, "api_token", "")
-    monkeypatch.setattr(settings, "painel_senha", "")
     monkeypatch.setattr(settings, "painel_url", "http://localhost:8000")
     monkeypatch.setattr(settings, "config_chave", "")
+    monkeypatch.setattr(settings, "jwt_chave", "chave-de-teste")
+    monkeypatch.setattr(settings, "jwt_cookie_secure", False)
 
 
 @pytest.fixture()
@@ -81,6 +82,36 @@ def client(engine, fake_llm, fake_cal):
 
     fastapi_app.dependency_overrides[get_session] = _override
     fastapi_app.dependency_overrides[get_llm] = lambda: fake_llm
+    fastapi_app.dependency_overrides[get_llm_webhook] = lambda: fake_llm
     fastapi_app.dependency_overrides[get_calendario] = lambda: fake_cal
     yield TestClient(fastapi_app)
     fastapi_app.dependency_overrides.clear()
+
+
+@pytest.fixture()
+def usuario_assinante(session, tenant):
+    """Dono do `tenant` de teste, já com senha conhecida (ASSINANTE_SENHA)."""
+    from app.models.usuario import RoleUsuario
+    from app.services import usuarios
+
+    usuario = usuarios.criar(
+        session, "assinante@teste.com", ASSINANTE_SENHA, RoleUsuario.assinante,
+        tenant_id=tenant.id,
+    )
+    session.commit()
+    return usuario
+
+
+ASSINANTE_SENHA = "senha-super-forte-123"
+
+
+@pytest.fixture()
+def client_autenticado(client, usuario_assinante):
+    """Cliente de teste já logado no painel (cookies de sessão do assinante)."""
+    r = client.post(
+        "/login",
+        content=f"email={usuario_assinante.email}&senha={ASSINANTE_SENHA}",
+        headers={"content-type": "application/x-www-form-urlencoded"},
+    )
+    assert r.status_code in (200, 303), r.text
+    return client

@@ -8,11 +8,16 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import criar_whatsapp, get_llm, get_llm_organizador, get_whatsapp_http
+from app.api.deps import (
+    criar_whatsapp,
+    exigir_tenant_ativo,
+    get_llm,
+    get_llm_organizador,
+    get_whatsapp_http,
+)
 from app.api.painel import (
     Formulario,
     SessionDep,
-    autenticar,
     contexto,
     proteger_csrf,
     templates,
@@ -21,6 +26,7 @@ from app.core.config import settings
 from app.core.cripto import ChaveAusente
 from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM, IaNaoConfiguradaError, LLMError, Provedor
+from app.models.tenant import Tenant
 from app.services import (
     aprendizado,
     configuracao,
@@ -37,8 +43,9 @@ from app.services.organizador import OrganizacaoInvalida
 router = APIRouter(
     prefix="/painel/configuracoes",
     tags=["painel"],
-    dependencies=[Depends(autenticar), Depends(proteger_csrf)],
+    dependencies=[Depends(proteger_csrf)],
 )
+TenantDep = Annotated[Tenant, Depends(exigir_tenant_ativo)]
 
 ABAS = (
     ("negocio", "Negócio"),
@@ -141,9 +148,9 @@ def _erro_ia(e: LLMError) -> str:
     return "Erro do provedor (sem resposta válida)."
 
 
-def _linhas_horario(session: Session, form: dict[str, str]) -> list[dict]:
+def _linhas_horario(session: Session, tenant_id: int, form: dict[str, str]) -> list[dict]:
     """Uma linha por dia para o formulário: o que o dono digitou (se houve erro) ou o salvo."""
-    atual = horario.obter(session)
+    atual = horario.obter(session, tenant_id)
     if any(c.startswith(("abre_", "fecha_")) for c in form):  # reexibe a tentativa rejeitada
         linhas = [
             {
@@ -171,9 +178,9 @@ LINHAS_NOVAS = 3  # linhas vazias para cadastrar serviços novos
 _LINHAS_MAX = servicos.MAXIMO + LINHAS_NOVAS
 
 
-def _campos_fatos(session: Session, form: dict[str, str]) -> list[dict]:
+def _campos_fatos(session: Session, tenant_id: int, form: dict[str, str]) -> list[dict]:
     """Campos do formulário de dados: o que o dono digitou (se houve erro) ou o salvo."""
-    salvos = fatos.obter(session)
+    salvos = fatos.obter(session, tenant_id)
     return [
         {
             "chave": c.chave, "rotulo": c.rotulo, "ajuda": c.ajuda, "multilinha": c.multilinha,
@@ -184,7 +191,7 @@ def _campos_fatos(session: Session, form: dict[str, str]) -> list[dict]:
     ]
 
 
-def _linhas_servicos(session: Session, form: dict[str, str]) -> list[dict]:
+def _linhas_servicos(session: Session, tenant_id: int, form: dict[str, str]) -> list[dict]:
     """Linhas da tabela de serviços: a tentativa rejeitada (se houve) ou o catálogo + vazias."""
     if "s_nome_0" in form:
         total = next((i for i in range(_LINHAS_MAX) if f"s_nome_{i}" not in form), _LINHAS_MAX)
@@ -201,7 +208,7 @@ def _linhas_servicos(session: Session, form: dict[str, str]) -> list[dict]:
             "nome": s.nome, "duracao": str(s.duracao_min), "desc": s.descricao, "ativo": s.ativo,
             "preco": "" if s.preco is None else f"{s.preco:.2f}".replace(".", ","),
         }
-        for s in servicos.listar(session, so_ativos=False)
+        for s in servicos.listar(session, tenant_id, so_ativos=False)
     ]
     linhas += [
         {"nome": "", "preco": "", "duracao": "60", "desc": "", "ativo": True}
@@ -213,6 +220,7 @@ def _linhas_servicos(session: Session, form: dict[str, str]) -> list[dict]:
 def _pagina(
     request: Request,
     session: Session,
+    tenant_id: int,
     aba: str,
     *,
     ok: str | None = None,
@@ -221,12 +229,13 @@ def _pagina(
     form: dict[str, str] | None = None,
     **extra,
 ) -> HTMLResponse:
-    cfg = configuracao.obter(session)
+    cfg = configuracao.obter(session, tenant_id)
     base = settings.n8n_webhook_url
     if erro is None and _segredo_ilegivel(cfg):
         erro = "Token/segredo ilegível: a CONFIG_CHAVE mudou ou está vazia. Cole-os de novo."
     dados = contexto(
         session,
+        tenant_id,
         request,
         aba=aba,
         abas=ABAS,
@@ -246,17 +255,17 @@ def _pagina(
         dados["consumo"] = consumo_llm.do_mes(session)
         dados["provedores"] = _PROVEDORES
     elif aba == "aprendizados":
-        dados["pendentes"] = aprendizado.pendentes(session)
+        dados["pendentes"] = aprendizado.pendentes(session, tenant_id)
         dados.setdefault("editados", {})
     elif aba == "dados":
-        dados["fatos_campos"] = _campos_fatos(session, form or {})
-        dados["servicos_linhas"] = _linhas_servicos(session, form or {})
-        dados["horario_linhas"] = _linhas_horario(session, form or {})
+        dados["fatos_campos"] = _campos_fatos(session, tenant_id, form or {})
+        dados["servicos_linhas"] = _linhas_servicos(session, tenant_id, form or {})
+        dados["horario_linhas"] = _linhas_horario(session, tenant_id, form or {})
         dados["duracao_min"], dados["duracao_max"] = servicos.DURACAO_MIN, servicos.DURACAO_MAX
     elif aba == "informacoes":
-        rascunho = conhecimento.ler(session, RASCUNHO)
+        rascunho = conhecimento.ler(session, tenant_id, RASCUNHO)
         dados["rascunho"] = rascunho
-        dados["publicada"] = conhecimento.ler(session, PUBLICADO)
+        dados["publicada"] = conhecimento.ler(session, tenant_id, PUBLICADO)
         dados["texto_max"] = TEXTO_MAX
         dados.setdefault("lacunas", [])
         if "numeros_ausentes" not in dados:
@@ -284,46 +293,52 @@ HttpDep = Annotated[httpx.Client | None, Depends(get_whatsapp_http)]
 
 
 @router.post("/testar", response_class=HTMLResponse)
-def testar_conexao(request: Request, session: SessionDep, http: HttpDep) -> HTMLResponse:
+def testar_conexao(
+    request: Request, session: SessionDep, tenant: TenantDep, http: HttpDep
+) -> HTMLResponse:
     try:
-        info = criar_whatsapp(configuracao.obter(session), http).consultar_numero()
+        info = criar_whatsapp(configuracao.obter(session, tenant.id), http).consultar_numero()
     except WhatsAppError as e:
-        return _pagina(request, session, "whatsapp", erro=e.mensagem)
+        return _pagina(request, session, tenant.id, "whatsapp", erro=e.mensagem)
     return _pagina(
-        request, session, "whatsapp", ok=f"Conectado: {info['nome']} ({info['numero']})"
+        request, session, tenant.id, "whatsapp",
+        ok=f"Conectado: {info['nome']} ({info['numero']})",
     )
 
 
 @router.post("/ativar", response_class=HTMLResponse)
-def ativar_recebimento(request: Request, session: SessionDep, http: HttpDep) -> HTMLResponse:
-    cfg = configuracao.obter(session)
+def ativar_recebimento(
+    request: Request, session: SessionDep, tenant: TenantDep, http: HttpDep
+) -> HTMLResponse:
+    cfg = configuracao.obter(session, tenant.id)
     if not cfg.whatsapp_waba_id:
         return _pagina(
-            request, session, "whatsapp", erro="Informe o ID da conta (WABA) e salve."
+            request, session, tenant.id, "whatsapp", erro="Informe o ID da conta (WABA) e salve."
         )
     try:
         criar_whatsapp(cfg, http).inscrever_app(cfg.whatsapp_waba_id)
     except WhatsAppError as e:
-        return _pagina(request, session, "whatsapp", erro=e.mensagem)
-    return _pagina(request, session, "whatsapp", ok=_AVISOS["ativado"])
+        return _pagina(request, session, tenant.id, "whatsapp", erro=e.mensagem)
+    return _pagina(request, session, tenant.id, "whatsapp", ok=_AVISOS["ativado"])
 
 
 @router.post("/testar-ia", response_class=HTMLResponse)
 def testar_ia(
-    request: Request, session: SessionDep, llm: Annotated[LLM, Depends(get_llm)]
+    request: Request, session: SessionDep, tenant: TenantDep,
+    llm: Annotated[LLM, Depends(get_llm)],
 ) -> HTMLResponse:
     try:
         llm.responder([{"role": "user", "content": "Responda apenas: ok"}])
     except LLMError as e:
-        return _pagina(request, session, "ia", erro=_erro_ia(e))
-    modelo = configuracao.obter(session).llm_modelo
-    return _pagina(request, session, "ia", ok=f"IA respondendo (modelo {modelo})")
+        return _pagina(request, session, tenant.id, "ia", erro=_erro_ia(e))
+    modelo = configuracao.obter(session, tenant.id).llm_modelo
+    return _pagina(request, session, tenant.id, "ia", ok=f"IA respondendo (modelo {modelo})")
 
 
 # ---- Informações do negócio ----
 
 
-def _salvar_texto(session: Session, form: dict[str, str]) -> str | None:
+def _salvar_texto(session: Session, tenant_id: int, form: dict[str, str]) -> str | None:
     """Grava o texto livre se veio no formulário. Devolve a mensagem de erro, se houver."""
     texto = form.get("informacoes_texto")
     if texto is None:
@@ -331,16 +346,16 @@ def _salvar_texto(session: Session, form: dict[str, str]) -> str | None:
     texto = texto.replace("\r\n", "\n")
     if len(texto) > TEXTO_MAX:
         return f"O texto passa de {TEXTO_MAX} caracteres. Reduza e tente de novo."
-    configuracao.obter(session).informacoes_texto = texto
+    configuracao.obter(session, tenant_id).informacoes_texto = texto
     return None  # quem chama confirma a transação
 
 
 @router.post("/informacoes", response_model=None)
 def salvar_informacoes(
-    request: Request, session: SessionDep, form: Formulario
+    request: Request, session: SessionDep, tenant: TenantDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
-    if (erro := _salvar_texto(session, form)) is not None:
-        return _pagina(request, session, "informacoes", erro=erro, form=form)
+    if (erro := _salvar_texto(session, tenant.id, form)) is not None:
+        return _pagina(request, session, tenant.id, "informacoes", erro=erro, form=form)
     session.commit()
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=salvo", status.HTTP_303_SEE_OTHER
@@ -352,7 +367,7 @@ def salvar_informacoes(
 
 @router.post("/dados/horario", response_model=None)
 def salvar_horario(
-    request: Request, session: SessionDep, form: Formulario
+    request: Request, session: SessionDep, tenant: TenantDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
     dias = {
         d: (form.get(f"abre_{d}", ""), form.get(f"fecha_{d}", "")) if f"aberto_{d}" in form
@@ -360,7 +375,7 @@ def salvar_horario(
         for d in range(7)
     }
     try:
-        horario.salvar(session, dias)
+        horario.salvar(session, tenant.id, dias)
     except horario.HorarioInvalidoConfig as e:  # mensagens fixas do serviço
         erro = str(e)
     else:
@@ -368,17 +383,19 @@ def salvar_horario(
         return RedirectResponse(
             "/painel/configuracoes/dados?msg=horario_salvo", status.HTTP_303_SEE_OTHER
         )
-    return _pagina(request, session, "dados", erro=erro, status_code=422, form=form)
+    return _pagina(request, session, tenant.id, "dados", erro=erro, status_code=422, form=form)
 
 
 @router.post("/dados/fatos", response_model=None)
 def salvar_fatos(
-    request: Request, session: SessionDep, form: Formulario
+    request: Request, session: SessionDep, tenant: TenantDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
     try:
-        fatos.salvar(session, {c.chave: form.get(f"fato_{c.chave}", "") for c in fatos.CAMPOS})
+        fatos.salvar(
+            session, tenant.id, {c.chave: form.get(f"fato_{c.chave}", "") for c in fatos.CAMPOS}
+        )
     except fatos.FatosInvalidos as e:  # mensagens fixas do serviço
-        return _pagina(request, session, "dados", erro=str(e), status_code=422, form=form)
+        return _pagina(request, session, tenant.id, "dados", erro=str(e), status_code=422, form=form)
     session.commit()
     return RedirectResponse(
         "/painel/configuracoes/dados?msg=fatos_salvos", status.HTTP_303_SEE_OTHER
@@ -387,7 +404,7 @@ def salvar_fatos(
 
 @router.post("/dados/servicos", response_model=None)
 def salvar_servicos(
-    request: Request, session: SessionDep, form: Formulario
+    request: Request, session: SessionDep, tenant: TenantDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
     itens = [
         {
@@ -399,9 +416,9 @@ def salvar_servicos(
         if form.get(f"s_nome_{i}", "").strip()  # sem nome: linha vazia ou serviço removido
     ]
     try:
-        servicos.salvar_lista(session, itens)
+        servicos.salvar_lista(session, tenant.id, itens)
     except servicos.ServicosInvalidos as e:  # mensagens fixas do serviço
-        return _pagina(request, session, "dados", erro=str(e), status_code=422, form=form)
+        return _pagina(request, session, tenant.id, "dados", erro=str(e), status_code=422, form=form)
     session.commit()
     return RedirectResponse(
         "/painel/configuracoes/dados?msg=servicos_salvos", status.HTTP_303_SEE_OTHER
@@ -412,27 +429,30 @@ def salvar_servicos(
 def organizar_informacoes(
     request: Request,
     session: SessionDep,
+    tenant: TenantDep,
     form: Formulario,
     llm: Annotated[LLM, Depends(get_llm_organizador)],
 ) -> HTMLResponse:
-    if (erro := _salvar_texto(session, form)) is not None:
-        return _pagina(request, session, "informacoes", erro=erro, form=form)
+    if (erro := _salvar_texto(session, tenant.id, form)) is not None:
+        return _pagina(request, session, tenant.id, "informacoes", erro=erro, form=form)
     session.commit()  # grava o texto já aqui: o pedido de confirmação abaixo pode interromper
-    cfg = configuracao.obter(session)
+    cfg = configuracao.obter(session, tenant.id)
     if cfg.arvore_editada and form.get("confirmar") != "1":
-        return _pagina(request, session, "informacoes", confirmar=True)
+        return _pagina(request, session, tenant.id, "informacoes", confirmar=True)
     try:
-        resultado = organizador.organizar_e_gravar(session, llm)
+        resultado = organizador.organizar_e_gravar(session, tenant.id, llm)
     except OrganizacaoInvalida as e:
-        return _pagina(request, session, "informacoes", erro=str(e))
+        return _pagina(request, session, tenant.id, "informacoes", erro=str(e))
     except LLMError as e:
         return _pagina(
-            request, session, "informacoes", erro="Não foi possível organizar. " + _erro_ia(e)
+            request, session, tenant.id, "informacoes",
+            erro="Não foi possível organizar. " + _erro_ia(e),
         )
     session.commit()  # rascunho organizado
     return _pagina(
         request,
         session,
+        tenant.id,
         "informacoes",
         ok="Rascunho gerado. Confira e clique em Publicar.",
         lacunas=resultado.lacunas,
@@ -442,14 +462,15 @@ def organizar_informacoes(
 
 @router.post("/informacoes/nos/{no_id}", response_model=None)
 def editar_no(
-    request: Request, no_id: int, session: SessionDep, form: Formulario
+    request: Request, no_id: int, session: SessionDep, tenant: TenantDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
     try:
         conhecimento.editar_no(
-            session, no_id, form.get("titulo", ""), form.get("conteudo", "").replace("\r\n", "\n")
+            session, tenant.id, no_id, form.get("titulo", ""),
+            form.get("conteudo", "").replace("\r\n", "\n"),
         )
     except ValueError as e:
-        return _pagina(request, session, "informacoes", erro=str(e))
+        return _pagina(request, session, tenant.id, "informacoes", erro=str(e))
     session.commit()
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=no_salvo", status.HTTP_303_SEE_OTHER
@@ -457,11 +478,13 @@ def editar_no(
 
 
 @router.post("/informacoes/publicar", response_model=None)
-def publicar(request: Request, session: SessionDep) -> HTMLResponse | RedirectResponse:
+def publicar(
+    request: Request, session: SessionDep, tenant: TenantDep
+) -> HTMLResponse | RedirectResponse:
     try:
-        conhecimento.publicar(session)
+        conhecimento.publicar(session, tenant.id)
     except SemRascunho as e:
-        return _pagina(request, session, "informacoes", erro=str(e))
+        return _pagina(request, session, tenant.id, "informacoes", erro=str(e))
     session.commit()
     return RedirectResponse(
         "/painel/configuracoes/informacoes?msg=publicado", status.HTTP_303_SEE_OTHER
@@ -473,18 +496,19 @@ def publicar(request: Request, session: SessionDep) -> HTMLResponse | RedirectRe
 router_aprendizados = APIRouter(
     prefix="/painel/aprendizados",
     tags=["painel"],
-    dependencies=[Depends(autenticar), Depends(proteger_csrf)],
+    dependencies=[Depends(proteger_csrf)],
 )
 _VOLTAR = "/painel/configuracoes/aprendizados"
 
 
 @router_aprendizados.post("/{aprendizado_id}/aprovar", response_model=None)
 def aprovar_aprendizado(
-    request: Request, aprendizado_id: int, session: SessionDep, form: Formulario
+    request: Request, aprendizado_id: int, session: SessionDep, tenant: TenantDep,
+    form: Formulario,
 ) -> HTMLResponse | RedirectResponse:
     try:
         aprendizado.aprovar(
-            session, aprendizado_id, form.get("pergunta", ""),
+            session, tenant.id, aprendizado_id, form.get("pergunta", ""),
             form.get("resposta", "").replace("\r\n", "\n"), form.get("caminho", ""),
         )
     except ValueError as e:
@@ -492,7 +516,8 @@ def aprovar_aprendizado(
             aprendizado_id: {c: form.get(c, "") for c in ("pergunta", "resposta", "caminho")}
         }
         return _pagina(
-            request, session, "aprendizados", erro=str(e), status_code=422, editados=editados
+            request, session, tenant.id, "aprendizados", erro=str(e), status_code=422,
+            editados=editados,
         )
     session.commit()
     return RedirectResponse(f"{_VOLTAR}?msg=aprovado", status.HTTP_303_SEE_OTHER)
@@ -500,12 +525,12 @@ def aprovar_aprendizado(
 
 @router_aprendizados.post("/{aprendizado_id}/descartar", response_model=None)
 def descartar_aprendizado(
-    request: Request, aprendizado_id: int, session: SessionDep
+    request: Request, aprendizado_id: int, session: SessionDep, tenant: TenantDep
 ) -> HTMLResponse | RedirectResponse:
     try:
-        aprendizado.descartar(session, aprendizado_id)
+        aprendizado.descartar(session, tenant.id, aprendizado_id)
     except ValueError as e:
-        return _pagina(request, session, "aprendizados", erro=str(e), status_code=422)
+        return _pagina(request, session, tenant.id, "aprendizados", erro=str(e), status_code=422)
     session.commit()
     return RedirectResponse(f"{_VOLTAR}?msg=descartado", status.HTTP_303_SEE_OTHER)
 
@@ -515,29 +540,31 @@ def descartar_aprendizado(
 
 @router.get("/{aba}", response_class=HTMLResponse)
 def ver_aba(
-    request: Request, aba: str, session: SessionDep, msg: str | None = None
+    request: Request, aba: str, session: SessionDep, tenant: TenantDep, msg: str | None = None
 ) -> HTMLResponse:
     # só textos fixos: o valor de ?msg= nunca vai para o HTML
-    return _pagina(request, session, _aba_ou_404(aba), ok=_AVISOS.get(msg or ""))
+    return _pagina(request, session, tenant.id, _aba_ou_404(aba), ok=_AVISOS.get(msg or ""))
 
 
 @router.post("/{aba}", response_model=None)
 def salvar_aba(
-    request: Request, aba: str, session: SessionDep, form: Formulario
+    request: Request, aba: str, session: SessionDep, tenant: TenantDep, form: Formulario
 ) -> HTMLResponse | RedirectResponse:
     if _aba_ou_404(aba) not in _CAMPOS:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Aba não encontrada")
     campos = _CAMPOS[aba]
     valores = {c: form[c] for c in campos if c in form and c not in _SEGREDOS}
     if (erro := _validar({c: form[c] for c in campos if c in form})) is not None:
-        return _pagina(request, session, aba, erro=erro, form=valores)
+        return _pagina(request, session, tenant.id, aba, erro=erro, form=valores)
     try:
         configuracao.atualizar(
-            session, configuracao.Alteracao(**{c: form.get(c) for c in campos})
+            session, tenant.id, configuracao.Alteracao(**{c: form.get(c) for c in campos})
         )
     except configuracao.ChaveDoNovoProvedor as e:
-        return _pagina(request, session, aba, erro=str(e), form=valores)
+        return _pagina(request, session, tenant.id, aba, erro=str(e), form=valores)
     except ChaveAusente:
-        return _pagina(request, session, aba, erro="Defina CONFIG_CHAVE no .env e reinicie a API.")
+        return _pagina(
+            request, session, tenant.id, aba, erro="Defina CONFIG_CHAVE no .env e reinicie a API."
+        )
     session.commit()
     return RedirectResponse(f"/painel/configuracoes/{aba}?msg=salvo", status.HTTP_303_SEE_OTHER)

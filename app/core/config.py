@@ -44,9 +44,7 @@ class Settings(BaseSettings):
     outlook_client_secret: str = ""
     outlook_usuario: str = ""  # e-mail da caixa cuja agenda recebe os eventos
 
-    # Painel (HTTP Basic). Sem senha configurada, o painel fica bloqueado.
-    painel_usuario: str = "admin"
-    painel_senha: str = ""
+    # Painel (login por e-mail/senha + JWT em cookie).
     painel_url: str = "http://localhost:8000"
 
     # Chave Fernet que cifra os segredos guardados na tabela de configuração.
