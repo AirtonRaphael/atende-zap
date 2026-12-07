@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -28,3 +28,5 @@ class Conversa(Base):
     )
     # quando passou para atendimento humano (None enquanto estiver no bot)
     transferida_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # valor de MotivoTransferencia (app/services/handoff.py); None enquanto estiver no bot
+    transferida_motivo: Mapped[str | None] = mapped_column(String(40))

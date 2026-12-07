@@ -24,7 +24,7 @@ from app.llm import LLM
 from app.models import Aprendizado, Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
 from app.models.mensagem import Direcao, Origem
-from app.services import aprendizado, configuracao, handoff
+from app.services import aprendizado, configuracao, handoff, prontidao
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
@@ -123,6 +123,7 @@ def contexto(session: Session, request: Request, **extra) -> dict:
         "barra": barra_lateral(session, filtro),
         "filtro_barra": filtro,
         "contagens": _contagens(session),
+        "avisos_config": prontidao.avisos(session),
         "aprendizados_pendentes": session.scalar(
             select(func.count()).select_from(Aprendizado).where(
                 Aprendizado.status == aprendizado.PENDENTE
@@ -194,6 +195,7 @@ def detalhe(
             mensagens=mensagens,
             ativa_id=conversa_id,
             aviso=aviso,
+            motivo_transferencia=handoff.rotulo_motivo(conversa.transferida_motivo),
         ),
     )
 
@@ -251,7 +253,8 @@ def enviar_mensagem(
         raise HTTPException(422, "Texto de 1 a 4096 caracteres")
     cliente = session.get(Cliente, conversa.cliente_id)
     if conversa.status == StatusConversa.bot:
-        handoff.transferir(conversa)  # o bot não responde por cima do atendente
+        # o bot não responde por cima do atendente
+        handoff.transferir(conversa, handoff.MotivoTransferencia.atendente_assumiu)
         session.commit()
     # Se a Meta recusar o envio abaixo, a conversa fica em `humano` de propósito: o atendente
     # assumiu, o erro aparece na tela e "Devolver para o bot" continua disponível.

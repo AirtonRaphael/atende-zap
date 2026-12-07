@@ -28,6 +28,7 @@ from app.models import Conversa, Mensagem
 from app.models.mensagem import Origem
 from app.services import configuracao, fatos, fundamentacao, recuperador
 from app.services.ferramentas import FERRAMENTAS, Contexto, executar
+from app.services.handoff import MotivoTransferencia
 from app.services.recuperador import Base, Recuperacao
 
 log = logging.getLogger(__name__)
@@ -88,6 +89,7 @@ class ResultadoAgente:
     falhou: bool
     transferir: bool
     consumo: Consumo  # soma de todas as rodadas
+    motivo: MotivoTransferencia | None = None  # preenchido quando transferir é True
 
 
 def _rotulo_fuso(fuso: str) -> str:
@@ -228,8 +230,10 @@ def responder(
     inicio = relogio()
     consumo = Consumo()
 
-    def transferir() -> ResultadoAgente:
-        return ResultadoAgente("", falhou=False, transferir=True, consumo=consumo)
+    def transferir(motivo: MotivoTransferencia) -> ResultadoAgente:
+        return ResultadoAgente(
+            "", falhou=False, transferir=True, consumo=consumo, motivo=motivo
+        )
 
     def confirmacao() -> ResultadoAgente:
         quando = ctx.agendado.strftime("%d/%m às %H:%M")
@@ -244,7 +248,7 @@ def responder(
 
     if _respostas_na_ultima_hora(session, conversa, agora) >= LIMITE_RESPOSTAS_HORA:
         log.warning("conversa %s: limite de respostas por hora atingido", conversa.id)
-        return transferir()
+        return transferir(MotivoTransferencia.limite_hora)
 
     negocio = configuracao.obter(session).negocio_nome
     base = recuperador.carregar_base(session)
@@ -256,7 +260,8 @@ def responder(
     try:
         rec = recuperador.recuperar(llm, base, anteriores, atual)
     except IaNaoConfiguradaError:
-        return transferir()  # sem IA: o cliente fala com uma pessoa, sem contar falha
+        # sem IA: o cliente fala com uma pessoa, sem contar falha
+        return transferir(MotivoTransferencia.ia_nao_configurada)
     except recuperador.SaidaInvalida as e:
         consumo = _somar(consumo, e.consumo)
         log.warning("conversa %s: recuperador devolveu saída inválida", conversa.id)
@@ -270,7 +275,7 @@ def responder(
         conversa.id, rec.intencao, len(rec.trechos), len(rec.campos), rec.suficiente,
     )
     if rec.transferir:
-        return transferir()
+        return transferir(MotivoTransferencia.sem_fundamento)
 
     # 2. agente principal, só com o que foi verificado
     msgs = montar_mensagens(session, conversa, negocio, agora, base, rec, historico)
@@ -287,7 +292,7 @@ def responder(
         try:
             resposta = llm.conversar(msgs, FERRAMENTAS, so_texto=ultima)
         except IaNaoConfiguradaError:
-            return transferir()
+            return transferir(MotivoTransferencia.ia_nao_configurada)
         except LLMError as e:
             log.warning("falha no LLM %s: %s", llm.nome, type(e).__name__)
             return erro()
@@ -317,7 +322,9 @@ def responder(
                 # só ids e contagem, nunca o texto do cliente nem o da resposta (LGPD)
                 log.warning("conversa %s: resposta com %s número(s) sem fundamento",
                             conversa.id, len(sem))
-                return confirmacao() if ctx.agendado is not None else transferir()
+                if ctx.agendado is not None:
+                    return confirmacao()
+                return transferir(MotivoTransferencia.numero_sem_fundamento)
             return ResultadoAgente(
                 texto[:RESPOSTA_MAX_CARACTERES], falhou=False, transferir=False, consumo=consumo
             )
@@ -327,6 +334,6 @@ def responder(
             resultados.append(resultado)
             msgs.append({"role": "tool", "tool_call_id": chamada.id, "content": resultado})
         if ctx.transferir:
-            return transferir()
+            return transferir(MotivoTransferencia.ferramenta_transferir)
 
     return erro()  # inalcançável: a última rodada sempre retorna

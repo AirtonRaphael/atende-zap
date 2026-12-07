@@ -69,7 +69,7 @@ def test_contador_none_tratado_como_zero():
 
 def test_transferir_e_devolver():
     c = Conversa(status=StatusConversa.bot, falhas_seguidas=2)
-    handoff.transferir(c)
+    handoff.transferir(c, handoff.MotivoTransferencia.falhas_seguidas)
     assert (c.status, c.falhas_seguidas) == (StatusConversa.humano, 0)
     c.falhas_seguidas = 1
     handoff.devolver_bot(c)
@@ -85,3 +85,29 @@ def test_textos_neutros():
     for t in (handoff.TEXTO_TRANSFERENCIA, handoff.TEXTO_TRANSFERENCIA_PEDIDO, RESPOSTA_ERRO_LLM):
         assert "atendente" not in t.lower() and "robô" not in t.lower()
     assert not hasattr(handoff, "TEXTO_TRANSFERENCIA_FALHAS")
+
+
+def test_transferir_grava_motivo_e_loga_sem_texto_do_cliente(caplog):
+    c = Conversa(status=StatusConversa.bot, id=42)
+    with caplog.at_level("INFO"):
+        handoff.transferir(c, handoff.MotivoTransferencia.sem_fundamento)
+    assert c.transferida_motivo == "sem_fundamento"
+    [registro] = [r for r in caplog.records if "transferida motivo" in r.message]
+    assert "sem_fundamento" in registro.message
+    assert "quero cancelar" not in registro.message  # nenhum texto do cliente no log
+
+
+def test_devolver_bot_limpa_motivo():
+    c = Conversa(status=StatusConversa.humano, transferida_motivo="pedido_cliente")
+    handoff.devolver_bot(c)
+    assert c.transferida_motivo is None
+
+
+@pytest.mark.parametrize("motivo", list(handoff.MotivoTransferencia))
+def test_rotulo_motivo_cobre_todo_motivo(motivo):
+    assert handoff.rotulo_motivo(motivo.value)
+
+
+def test_rotulo_motivo_none_ou_desconhecido():
+    assert handoff.rotulo_motivo(None) is None
+    assert handoff.rotulo_motivo("lixo") is None

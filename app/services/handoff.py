@@ -7,6 +7,8 @@ Transfere quando:
 
 O agente também transfere (ferramenta, IA não configurada, limite por hora).
 """
+import enum
+import logging
 import re
 from datetime import UTC, datetime
 
@@ -14,7 +16,43 @@ from app.models import Conversa
 from app.models.conversa import StatusConversa
 from app.services.conhecimento import normalizar
 
+log = logging.getLogger(__name__)
+
 LIMITE_FALHAS = 2
+
+
+class MotivoTransferencia(str, enum.Enum):
+    """Por que a conversa foi para humano. Valor fixo: nunca texto do cliente nem da resposta."""
+
+    pedido_cliente = "pedido_cliente"  # palavra-chave ou pedido explícito de pessoa
+    falhas_seguidas = "falhas_seguidas"  # bot falhou duas vezes seguidas
+    limite_hora = "limite_hora"  # teto de respostas por hora atingido
+    ia_nao_configurada = "ia_nao_configurada"  # sem IA ou chave válida
+    sem_fundamento = "sem_fundamento"  # evidência insuficiente ou fora do negócio
+    numero_sem_fundamento = "numero_sem_fundamento"  # número na resposta sem fonte
+    ferramenta_transferir = "ferramenta_transferir"  # o modelo chamou transferir_para_humano
+    atendente_assumiu = "atendente_assumiu"  # atendente respondeu pelo painel
+
+
+ROTULOS_MOTIVO = {
+    MotivoTransferencia.pedido_cliente: "o cliente pediu para falar com uma pessoa",
+    MotivoTransferencia.falhas_seguidas: "o bot falhou duas vezes seguidas",
+    MotivoTransferencia.limite_hora: "limite de respostas por hora atingido",
+    MotivoTransferencia.ia_nao_configurada: "IA não configurada",
+    MotivoTransferencia.sem_fundamento: "não havia informação cadastrada para responder",
+    MotivoTransferencia.numero_sem_fundamento: "a resposta tinha número sem fonte confiável",
+    MotivoTransferencia.ferramenta_transferir: "o bot decidiu passar para uma pessoa",
+    MotivoTransferencia.atendente_assumiu: "um atendente assumiu pelo painel",
+}
+
+
+def rotulo_motivo(valor: str | None) -> str | None:
+    """Texto do motivo para o painel; None se não há motivo ou o valor é desconhecido."""
+    try:
+        return ROTULOS_MOTIVO[MotivoTransferencia(valor)] if valor else None
+    except ValueError:
+        return None
+
 
 PALAVRAS_CHAVE = frozenset({"atendente", "humano", "humana", "operador", "operadora", "gerente"})
 
@@ -56,12 +94,15 @@ def registrar_resultado(conversa: Conversa, falhou: bool) -> bool:
     return conversa.falhas_seguidas >= LIMITE_FALHAS
 
 
-def transferir(conversa: Conversa) -> None:
+def transferir(conversa: Conversa, motivo: MotivoTransferencia) -> None:
     conversa.status = StatusConversa.humano
     conversa.falhas_seguidas = 0
     conversa.transferida_em = datetime.now(UTC)
+    conversa.transferida_motivo = motivo.value
+    log.info("conversa %s: transferida motivo=%s", conversa.id, motivo.value)
 
 
 def devolver_bot(conversa: Conversa) -> None:
     conversa.status = StatusConversa.bot
     conversa.falhas_seguidas = 0
+    conversa.transferida_motivo = None

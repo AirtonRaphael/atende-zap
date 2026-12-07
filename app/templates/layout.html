@@ -15,7 +15,14 @@
       {% include "_barra_lista.html" %}
     </div>
   </aside>
-  <main{% block atributos_main %}{% endblock %}>{% block conteudo %}{% endblock %}</main>
+  <main{% block atributos_main %}{% endblock %}>
+    {% if avisos_config %}
+    <ul class="avisos-config" role="status">
+      {% for a in avisos_config %}<li class="aviso"><a href="{{ a.href }}">{{ a.texto }}</a></li>{% endfor %}
+    </ul>
+    {% endif %}
+    {% block conteudo %}{% endblock %}
+  </main>
 </div>
 <script>
 (function () {

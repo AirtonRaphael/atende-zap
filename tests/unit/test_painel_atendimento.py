@@ -121,7 +121,7 @@ def test_enviar_exige_login_e_csrf(client, session):
 def test_transferir_grava_transferida_em():
     conversa = Conversa(cliente_id=1)
     assert conversa.transferida_em is None
-    handoff.transferir(conversa)
+    handoff.transferir(conversa, handoff.MotivoTransferencia.pedido_cliente)
     assert conversa.transferida_em is not None
 
 
@@ -142,3 +142,16 @@ def test_barra_marca_conversa_ativa(client):
     r = client.get("/painel/barra", params={"ativa": conv}, auth=AUTH)
     assert r.status_code == 200
     assert 'aria-current="page" class="ativa"' in r.text
+
+
+def test_detalhe_mostra_motivo_da_transferencia(client, session):
+    conversa_id = _conversa(client, texto="atendente")
+    html = client.get(f"/painel/conversas/{conversa_id}", auth=AUTH).text
+    assert "Transferida:" in html
+    assert "pediu para falar com uma pessoa" in html
+
+
+def test_detalhe_sem_transferencia_nao_mostra_motivo(client, session):
+    conversa_id = _conversa(client, texto="que horas abre?")
+    html = client.get(f"/painel/conversas/{conversa_id}", auth=AUTH).text
+    assert "Transferida:" not in html

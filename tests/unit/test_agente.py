@@ -19,6 +19,7 @@ from app.models.mensagem import Direcao, Origem
 from app.services import agente, conhecimento, fatos, recuperador, servicos
 from app.services.agente import RESPOSTA_ERRO_LLM, montar_mensagens, responder
 from app.services.conhecimento import PUBLICADO, RASCUNHO, No
+from app.services.handoff import MotivoTransferencia
 from tests.unit.demo_conhecimento import publicar_demo
 from tests.unit.horarios import gravar
 from tests.unit.recuperacao import FakeLLMRecuperador as FakeAgente
@@ -195,6 +196,7 @@ def test_transferir_pela_ferramenta(session, conversa):
     r = _responder(session, llm, conversa)
     assert r.transferir is True
     assert r.falhou is False
+    assert r.motivo == MotivoTransferencia.ferramenta_transferir
     assert r.consumo == Consumo(80, 5, 0)
     assert len(llm.chamadas) == 1  # não gasta outra rodada
 
@@ -231,6 +233,7 @@ def test_sem_ia_configurada_transfere(session, conversa):
     _msg(session, conversa, "oi")
     r = _responder(session, FakeAgente([IaNaoConfiguradaError()]), conversa)
     assert (r.transferir, r.falhou) == (True, False)
+    assert r.motivo == MotivoTransferencia.ia_nao_configurada
     assert r.consumo == Consumo()
 
 
@@ -248,6 +251,7 @@ def test_limite_de_respostas_por_hora_transfere(session, conversa):
     llm = FakeAgente()
     r = _responder(session, llm, conversa)
     assert r.transferir is True and r.falhou is False
+    assert r.motivo == MotivoTransferencia.limite_hora
     assert llm.chamadas == []  # nem chama o modelo
 
 

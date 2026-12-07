@@ -20,6 +20,9 @@
       {% endif %}
     </div>
   </header>
+  {% if conversa.status.value == "humano" and motivo_transferencia %}
+  <p class="nota" id="motivo-transferencia">Transferida: {{ motivo_transferencia }}.</p>
+  {% endif %}
 
   <ol class="historico" id="historico">
     {% include "_mensagens.html" %}

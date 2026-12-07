@@ -7,6 +7,9 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://atende:atende@localhost:5432/atende"
 
+    # "texto" (padrão) ou "json": uma linha JSON por evento, para agregadores de log
+    log_formato: str = "texto"
+
     # Chave que o n8n manda em X-API-Key. Vazia = API aberta (só para dev local).
     api_token: str = ""
 
