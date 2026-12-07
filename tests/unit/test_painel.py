@@ -234,3 +234,10 @@ def test_barra_vira_menu_no_celular(client):
     assert 'aria-expanded="false"' in html
     css = client.get("/static/painel.css").text
     assert "max-width: 767px" in css
+
+
+def test_css_e_js_levam_versao_na_url(client):
+    """Evita o navegador reaproveitar CSS/JS antigo depois de atualizar o painel."""
+    html = client.get("/painel/configuracoes/negocio", auth=AUTH).text
+    assert re.search(r'painel\.css\?v=\d+', html)
+    assert re.search(r'painel\.js\?v=\d+', html)

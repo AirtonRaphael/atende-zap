@@ -28,6 +28,19 @@ from app.services import aprendizado, configuracao, handoff
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
+STATIC_DIR = Path(__file__).parent.parent / "static"
+
+
+def versao_estatica(nome: str) -> int:
+    """Data de modificação do arquivo estático: vai na URL (?v=) para o navegador não
+    reaproveitar CSS/JS antigo depois de uma atualização."""
+    try:
+        return int((STATIC_DIR / nome).stat().st_mtime)
+    except OSError:
+        return 0
+
+
+templates.env.globals["versao_estatica"] = versao_estatica
 basic = HTTPBasic(realm="Painel")
 
 
