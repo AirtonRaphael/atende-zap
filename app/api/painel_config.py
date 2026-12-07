@@ -1,13 +1,11 @@
 """Configurações do painel, em abas: Negócio, Dados do negócio, Informações, Aprendizados,
 WhatsApp e IA."""
 import re
-from datetime import UTC, datetime
 from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
-from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import criar_whatsapp, get_llm, get_llm_organizador, get_whatsapp_http
@@ -23,11 +21,11 @@ from app.core.config import settings
 from app.core.cripto import ChaveAusente
 from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM, IaNaoConfiguradaError, LLMError, Provedor
-from app.models import Mensagem
 from app.services import (
     aprendizado,
     configuracao,
     conhecimento,
+    consumo_llm,
     fatos,
     horario,
     organizador,
@@ -119,23 +117,6 @@ def _validar(form: dict[str, str]) -> str | None:
     if modelo and not (len(modelo) <= 80 and _MODELO_VALIDO.fullmatch(modelo)):
         return "Modelo de IA: até 80 caracteres, só letras, números e . _ : / -"
     return None
-
-
-def _milhar(n: int) -> str:
-    return f"{n:,}".replace(",", ".")
-
-
-def _consumo_do_mes(session: Session) -> dict[str, str]:
-    """Tokens das respostas do bot no mês corrente (UTC), já formatados."""
-    inicio = datetime.now(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    entrada, saida, cache = session.execute(
-        select(
-            func.coalesce(func.sum(Mensagem.tokens_entrada), 0),
-            func.coalesce(func.sum(Mensagem.tokens_saida), 0),
-            func.coalesce(func.sum(Mensagem.tokens_cache), 0),
-        ).where(Mensagem.criado_em >= inicio)
-    ).one()
-    return {"entrada": _milhar(entrada), "saida": _milhar(saida), "cache": _milhar(cache)}
 
 
 def _erro_ia(e: LLMError) -> str:
@@ -262,7 +243,7 @@ def _pagina(
         dados["mascara_secret"] = configuracao.mascarar(cfg.whatsapp_app_secret_cifrado)
     elif aba == "ia":
         dados["mascara_llm"] = configuracao.mascarar(cfg.llm_chave_cifrada)
-        dados["consumo"] = _consumo_do_mes(session)
+        dados["consumo"] = consumo_llm.do_mes(session)
         dados["provedores"] = _PROVEDORES
     elif aba == "aprendizados":
         dados["pendentes"] = aprendizado.pendentes(session)

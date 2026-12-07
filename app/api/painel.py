@@ -23,8 +23,7 @@ from app.integrations.whatsapp import WhatsAppError
 from app.llm import LLM
 from app.models import Aprendizado, Cliente, Conversa, Mensagem
 from app.models.conversa import StatusConversa
-from app.models.mensagem import Direcao, Origem
-from app.services import aprendizado, configuracao, handoff, prontidao
+from app.services import aprendizado, configuracao, handoff, painel_conversas, prontidao
 
 logger = logging.getLogger(__name__)
 templates = Jinja2Templates(directory=Path(__file__).parent.parent / "templates")
@@ -85,14 +84,12 @@ router = APIRouter(
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
-BARRA_MAX = 40  # conversas na barra lateral
-FILTROS = ("todas", "humano", "bot", "fechada")
+BARRA_MAX = painel_conversas.BARRA_MAX
 COOKIE_FILTRO = "filtro_barra"
 
 
 def normalizar_filtro(valor: str | None) -> str:
-    """Só aceita os valores conhecidos; qualquer outra coisa vira "todas"."""
-    return valor if valor in FILTROS else "todas"
+    return painel_conversas.normalizar_filtro(valor)
 
 
 def filtro_da_requisicao(request: Request, status: str | None = None) -> str:
@@ -103,16 +100,7 @@ def filtro_da_requisicao(request: Request, status: str | None = None) -> str:
 
 
 def barra_lateral(session: Session, filtro: str = "todas") -> list[dict]:
-    """Conversas mais recentes (do filtro) para a barra lateral."""
-    stmt = (
-        select(Conversa, Cliente)
-        .join(Cliente, Cliente.id == Conversa.cliente_id)
-        .order_by(Conversa.atualizada_em.desc(), Conversa.id.desc())
-        .limit(BARRA_MAX)
-    )
-    if filtro != "todas":
-        stmt = stmt.where(Conversa.status == StatusConversa(filtro))
-    return [{"conversa": c, "cliente": cli} for c, cli in session.execute(stmt)]
+    return painel_conversas.barra_lateral(session, filtro)
 
 
 def contexto(session: Session, request: Request, **extra) -> dict:
@@ -122,23 +110,11 @@ def contexto(session: Session, request: Request, **extra) -> dict:
         "negocio": configuracao.obter(session).negocio_nome,
         "barra": barra_lateral(session, filtro),
         "filtro_barra": filtro,
-        "contagens": _contagens(session),
+        "contagens": painel_conversas.contagens(session),
         "avisos_config": prontidao.avisos(session),
-        "aprendizados_pendentes": session.scalar(
-            select(func.count()).select_from(Aprendizado).where(
-                Aprendizado.status == aprendizado.PENDENTE
-            )
-        ),
+        "aprendizados_pendentes": aprendizado.contar_pendentes(session),
         **extra,
     }
-
-
-def _contagens(session: Session) -> dict[str, int]:
-    linhas = session.execute(select(Conversa.status, func.count()).group_by(Conversa.status))
-    contagem = {s.value: 0 for s in StatusConversa}
-    contagem.update({st.value: n for st, n in linhas})
-    contagem["todas"] = sum(contagem.values())
-    return contagem
 
 
 @router.get("", response_class=HTMLResponse)
@@ -264,15 +240,7 @@ def enviar_mensagem(
     except WhatsAppError as e:
         erro = ERRO_JANELA_24H if e.codigo == CODIGO_FORA_DA_JANELA else e.mensagem
         return JSONResponse({"ok": False, "erro": erro})
-    mensagem = Mensagem(
-        conversa_id=conversa.id,
-        direcao=Direcao.saida,
-        origem=Origem.humano,
-        texto=texto,
-        wa_message_id=wamid,
-    )
-    session.add(mensagem)
-    conversa.atualizada_em = func.now()
+    mensagem = painel_conversas.registrar_mensagem_humana(session, conversa, texto, wamid)
     session.commit()
     return JSONResponse({"ok": True, "id": mensagem.id})
 
@@ -309,6 +277,6 @@ def barra(
             "barra": barra_lateral(session, filtro),
             "ativa_id": ativa_id,
             "filtro_barra": filtro,
-            "contagens": _contagens(session),
+            "contagens": painel_conversas.contagens(session),
         },
     )

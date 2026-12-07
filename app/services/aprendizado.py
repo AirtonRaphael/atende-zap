@@ -5,7 +5,7 @@ falhas da IA só devolvem 0.
 """
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.llm.base import LLM, LLMError
@@ -121,6 +121,14 @@ def pendentes(session: Session) -> list[Aprendizado]:
     return list(session.scalars(
         select(Aprendizado).where(Aprendizado.status == PENDENTE).order_by(Aprendizado.id)
     ))
+
+
+def contar_pendentes(session: Session, conversa_id: int | None = None) -> int:
+    """Total de pendentes; com `conversa_id`, só os dessa conversa."""
+    stmt = select(func.count()).select_from(Aprendizado).where(Aprendizado.status == PENDENTE)
+    if conversa_id is not None:
+        stmt = stmt.where(Aprendizado.conversa_id == conversa_id)
+    return session.scalar(stmt) or 0
 
 
 def _pendente(session: Session, aprendizado_id: int) -> Aprendizado:
