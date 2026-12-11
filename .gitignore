@@ -12,3 +12,7 @@ credenciais/
 
 # binário standalone do Tailwind (baixado localmente, veja scripts/build_css.sh)
 .bin/
+
+# planejamento interno (specs/plans), só local
+docs/superpowers/
+.superpowers/
