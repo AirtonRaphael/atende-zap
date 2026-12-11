@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, Enum, ForeignKey, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -20,14 +20,18 @@ class Origem(str, enum.Enum):
 
 class Mensagem(Base):
     __tablename__ = "mensagens"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "wa_message_id", name="uq_mensagens_tenant_wa_message_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
     conversa_id: Mapped[int] = mapped_column(ForeignKey("conversas.id"), index=True)
     direcao: Mapped[Direcao] = mapped_column(Enum(Direcao, name="direcao_mensagem"))
     origem: Mapped[Origem] = mapped_column(Enum(Origem, name="origem_mensagem"))
     texto: Mapped[str] = mapped_column(Text)
-    # unique: idempotência quando a Meta reenvia o webhook
-    wa_message_id: Mapped[str | None] = mapped_column(String(128), unique=True)
+    # unique (por tenant): idempotência quando a Meta reenvia o webhook
+    wa_message_id: Mapped[str | None] = mapped_column(String(128))
     criado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # tokens gastos nesta resposta do bot (soma das rodadas); None = não passou pelo agente
     tokens_entrada: Mapped[int | None] = mapped_column(Integer)

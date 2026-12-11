@@ -10,6 +10,7 @@ class NoConhecimento(Base):
     __tablename__ = "conhecimento_nos"
 
     id: Mapped[int] = mapped_column(primary_key=True)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False, index=True)
     versao: Mapped[str] = mapped_column(String(10), index=True)
     pai_id: Mapped[int | None] = mapped_column(
         ForeignKey("conhecimento_nos.id", ondelete="CASCADE"), nullable=True

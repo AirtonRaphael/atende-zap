@@ -1,0 +1,52 @@
+{% extends "admin/layout.html" %}
+{% block titulo %}Tenants{% endblock %}
+{% block conteudo %}
+<h1>Tenants</h1>
+
+{% if confirmacao %}<p class="aviso ok" role="status">{{ confirmacao }}</p>{% endif %}
+
+<section class="cartao">
+  <h2>Novo tenant</h2>
+  {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+  <form method="post" action="/admin/tenants">
+    <label>Nome do negócio
+      <input type="text" name="nome" required value="{{ form.nome if form else '' }}">
+    </label>
+    <label>Slug
+      <input type="text" name="slug" required value="{{ form.slug if form else '' }}">
+    </label>
+    <label>E-mail do assinante
+      <input type="email" name="email" required value="{{ form.email if form else '' }}">
+    </label>
+    <label>Senha inicial
+      <input type="password" name="senha" required>
+    </label>
+    <button type="submit">Criar tenant</button>
+  </form>
+</section>
+
+<div class="table-wrap">
+  <table>
+    <thead>
+      <tr><th>Slug</th><th>Nome</th><th>Status</th><th>Trial</th><th>Usuários</th><th>Criado em</th></tr>
+    </thead>
+    <tbody>
+      {% for item in tenants %}
+      <tr>
+        <td><a href="/admin/tenants/{{ item.tenant.id }}">{{ item.tenant.slug }}</a></td>
+        <td>{{ item.tenant.nome }}</td>
+        <td><span class="status status-admin-{{ item.tenant.status.value }}">{{ item.tenant.status.value }}</span></td>
+        <td>
+          {% if item.trial_expira_em %}
+            {% if item.trial_expirado %}<span class="texto-aviso">expirado</span>
+            {% else %}expira {{ item.trial_expira_em.strftime("%d/%m") }}{% endif %}
+          {% else %}—{% endif %}
+        </td>
+        <td>{{ item.n_usuarios }}</td>
+        <td>{{ item.tenant.criado_em.strftime("%d/%m/%Y") }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

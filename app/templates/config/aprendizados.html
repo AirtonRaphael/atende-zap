@@ -1,0 +1,28 @@
+{% extends "configuracoes.html" %}
+{% block aba %}
+<section class="cartao">
+  <h2>Aprendizados</h2>
+  <p class="nota">Quando você devolve uma conversa para o bot, as respostas dadas por uma pessoa aparecem aqui. Nada vai para o atendente virtual sem a sua aprovação: ao aprovar, o texto (que você pode editar) é publicado e também guardado em <b>Informações</b>, em "Aprendizados aprovados:".</p>
+  {% for a in pendentes %}
+  {% set e = editados.get(a.id, {}) %}
+  <form method="post" action="/painel/aprendizados/{{ a.id }}/aprovar" class="no">
+    <label>Pergunta
+      <textarea name="pergunta" rows="2" required>{{ e.get("pergunta", a.pergunta) }}</textarea>
+    </label>
+    <label>Resposta
+      <textarea name="resposta" rows="3" required>{{ e.get("resposta", a.resposta) }}</textarea>
+    </label>
+    <label>Onde guardar <small>(tópico, ex.: Pagamento ou Preços &gt; Corte)</small>
+      <input name="caminho" value="{{ e.get("caminho", a.caminho_sugerido) }}" required maxlength="300">
+    </label>
+    <div class="acoes">
+      <button type="submit">Aprovar</button>
+      <button type="submit" class="secundario" formnovalidate formaction="/painel/aprendizados/{{ a.id }}/descartar">Descartar</button>
+      <a href="/painel/conversas/{{ a.conversa_id }}">Ver conversa</a>
+    </div>
+  </form>
+  {% else %}
+  <p class="vazio">Nenhum aprendizado pendente.</p>
+  {% endfor %}
+</section>
+{% endblock %}

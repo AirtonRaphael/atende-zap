@@ -1,0 +1,607 @@
+@import "tailwindcss";
+@source "../../templates";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+
+  --color-brand-50: #e3f3ea;
+  --color-brand-100: #c3e6d2;
+  --color-brand-500: #1f7a4d;
+  --color-brand-600: #1a6841;
+  --color-brand-700: #145234;
+
+  --color-amber-50: #fdf0d9;
+  --color-amber-500: #9a5b00;
+  --color-amber-600: #7e4b00;
+
+  --color-surface: #f6f7f5;
+  --color-surface-light: #ffffff;
+  --color-surface-dark: #141a17;
+  --color-surface-dark-raised: #1c2420;
+
+  --color-ink-light: #1d2420;
+  --color-ink-muted: #5f6b64;
+  --color-ink-dark: #eef1ef;
+  --color-ink-dark-muted: #9aa6a0;
+
+  --color-border-light: #dfe4e0;
+  --color-border-dark: #2a332e;
+}
+
+@layer base {
+  html {
+    @apply font-sans;
+  }
+  body {
+    @apply m-0 bg-surface text-ink-light dark:bg-surface-dark dark:text-ink-dark;
+  }
+  a {
+    @apply text-inherit;
+  }
+  main {
+    @apply mx-auto w-full min-w-0 max-w-[880px] px-4 py-6 pb-12;
+  }
+  time {
+    @apply whitespace-nowrap text-xs text-ink-muted [font-variant-numeric:tabular-nums] dark:text-ink-dark-muted;
+  }
+  input,
+  select {
+    @apply w-full rounded-lg border border-border-light bg-white px-2.5 py-2 text-sm text-ink-light
+      focus:outline focus:outline-2 focus:outline-brand-500
+      dark:border-border-dark dark:bg-surface-dark-raised dark:text-ink-dark;
+  }
+  textarea {
+    @apply w-full resize-y rounded-lg border border-border-light bg-white px-2.5 py-2 text-sm text-ink-light
+      focus:outline focus:outline-2 focus:outline-brand-500
+      dark:border-border-dark dark:bg-surface-dark-raised dark:text-ink-dark;
+  }
+  button {
+    @apply cursor-pointer rounded-lg border border-brand-500 bg-brand-500 px-3.5 py-2
+      font-sans text-sm font-semibold text-white transition hover:brightness-110;
+  }
+}
+
+@layer components {
+  /* Marca / cabeçalho de seção */
+  .marca {
+    @apply block font-semibold no-underline;
+  }
+  .marca span {
+    @apply font-normal opacity-70;
+  }
+  .contagem {
+    @apply ml-0.5 opacity-65 [font-variant-numeric:tabular-nums];
+  }
+
+  /* Status (badges) */
+  .status {
+    @apply inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-center text-[11px]
+      font-semibold uppercase tracking-wide;
+  }
+  .status::before {
+    content: "";
+    @apply inline-block h-1.5 w-1.5 flex-none rounded-full bg-current;
+  }
+  .status-bot {
+    @apply bg-brand-50 text-brand-600 dark:bg-brand-700/25 dark:text-brand-100;
+  }
+  .status-humano {
+    @apply bg-amber-50 text-amber-600 dark:bg-amber-500/20 dark:text-amber-50;
+  }
+  .status-fechada {
+    @apply bg-black/10 text-ink-muted dark:bg-white/10 dark:text-ink-dark-muted;
+  }
+
+  /* Status de tenant (admin) */
+  .status-admin-trial {
+    @apply bg-amber-50 text-amber-600 dark:bg-amber-500/20 dark:text-amber-50;
+  }
+  .status-admin-ativo {
+    @apply bg-brand-50 text-brand-600 dark:bg-brand-700/25 dark:text-brand-100;
+  }
+  .status-admin-suspenso {
+    @apply bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-200;
+  }
+
+  /* Cabeçalhos de página */
+  .voltar {
+    @apply text-sm text-ink-muted no-underline dark:text-ink-dark-muted;
+  }
+  .cabecalho {
+    @apply mb-3 flex items-center justify-between gap-4;
+  }
+  .cabecalho h1 {
+    @apply m-0 text-xl;
+  }
+  .acoes {
+    @apply flex flex-wrap items-center gap-3;
+  }
+  .acoes form {
+    @apply m-0;
+  }
+
+  /* Botão secundário / sem destaque */
+  .secundario,
+  button.secundario {
+    @apply border-brand-500 bg-white text-brand-500
+      dark:border-border-dark dark:bg-surface-dark-raised dark:text-brand-100;
+  }
+
+  /* Avisos / alertas */
+  .aviso {
+    @apply rounded-[10px] bg-amber-50 px-3.5 py-2.5 text-sm text-amber-600
+      dark:bg-amber-500/15 dark:text-amber-50;
+  }
+  .aviso.ok {
+    @apply bg-brand-50 text-brand-600 dark:bg-brand-700/25 dark:text-brand-100;
+  }
+  .aviso.erro,
+  .erro {
+    @apply bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-200;
+  }
+  .texto-aviso {
+    @apply font-semibold text-amber-600 dark:text-amber-50;
+  }
+  .cartao-perigo {
+    @apply border-red-300 dark:border-red-500/40;
+  }
+  .botao-perigo {
+    @apply border-red-600 bg-red-600 disabled:cursor-not-allowed disabled:border-border-light
+      disabled:bg-black/10 disabled:text-ink-muted dark:disabled:border-border-dark
+      dark:disabled:bg-white/10 dark:disabled:text-ink-dark-muted;
+  }
+  .avisos-config {
+    @apply mb-3 grid list-none gap-1.5 p-0;
+  }
+  .avisos-config a {
+    @apply text-inherit;
+  }
+
+  /* Histórico de mensagens */
+  .historico {
+    @apply mt-5 flex list-none flex-col gap-2.5 p-0;
+  }
+  .msg {
+    @apply max-w-[75%] rounded-2xl border border-border-light bg-white px-3.5 py-2.5
+      dark:border-border-dark dark:bg-surface-dark-raised;
+  }
+  .msg p {
+    @apply my-1 whitespace-pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .msg .autor {
+    @apply text-xs font-semibold text-ink-muted dark:text-ink-dark-muted;
+  }
+  .msg-cliente {
+    @apply self-start rounded-bl-md;
+  }
+  .msg-bot {
+    @apply self-end rounded-br-md border-transparent bg-brand-50 dark:bg-brand-700/25;
+  }
+  .msg-humano {
+    @apply self-end rounded-br-md border-transparent bg-amber-50 dark:bg-amber-500/15;
+  }
+  .msg time {
+    @apply block text-right;
+  }
+
+  .vazio,
+  .nota {
+    @apply text-ink-muted dark:text-ink-dark-muted;
+  }
+  .nota {
+    @apply mt-6 text-xs;
+  }
+
+  @media (max-width: 1000px) {
+    .msg {
+      @apply max-w-[90%];
+    }
+  }
+
+  /* Cards */
+  .cartao {
+    @apply my-4 grid gap-3 rounded-xl border border-border-light bg-white p-4 shadow-sm
+      dark:border-border-dark dark:bg-surface-dark-raised dark:shadow-none;
+  }
+  .cartao h2 {
+    @apply m-0 text-base;
+  }
+  .cartao label {
+    @apply grid gap-1 text-sm font-semibold;
+  }
+  .cartao small {
+    @apply font-normal leading-relaxed text-ink-muted dark:text-ink-dark-muted;
+  }
+  .cartao button {
+    @apply justify-self-start;
+  }
+  .copiavel {
+    @apply grid grid-cols-[1fr_auto] items-end gap-1.5;
+  }
+  .copiavel label {
+    @apply col-span-2;
+  }
+  .copiavel small {
+    @apply col-span-2 text-xs text-ink-muted dark:text-ink-dark-muted;
+  }
+  .cartao.confirmar {
+    @apply border-amber-500/50;
+  }
+  .cartao .nota,
+  h1 + .nota {
+    @apply mt-0 text-[13px] leading-relaxed;
+  }
+
+  /* Layout: sidebar à esquerda e conteúdo à direita */
+  .painel {
+    @apply grid min-h-screen grid-cols-1 md:grid-cols-[272px_minmax(0,1fr)];
+  }
+  .barra {
+    @apply sticky top-0 flex h-screen flex-col border-r border-black/10 bg-ink-light text-white
+      dark:border-border-dark dark:bg-surface-dark-raised;
+  }
+  .barra-corpo {
+    @apply flex min-h-0 flex-1 flex-col gap-3 p-3;
+  }
+  .barra-corpo > .marca,
+  .barra-corpo > .links {
+    @apply shrink-0;
+  }
+  .barra-corpo > .marca {
+    @apply px-1.5;
+  }
+
+  /* Navegação da sidebar (ícone + rótulo) */
+  .links {
+    @apply flex flex-col gap-0.5;
+  }
+  .links a {
+    @apply flex items-center gap-2.5 rounded-lg border-l-2 border-transparent px-2.5 py-2
+      text-sm text-white/75 no-underline transition hover:bg-white/10 hover:text-white;
+  }
+  .links a svg {
+    @apply h-4 w-4 flex-none opacity-80;
+  }
+  .links a[aria-current="page"] {
+    @apply border-brand-500 bg-white/10 font-semibold text-white;
+  }
+  .links a[aria-current="page"] svg {
+    @apply text-brand-100 opacity-100;
+  }
+
+  /* Lista de conversas: ocupa o espaço restante e rola por conta própria */
+  #barra-lista {
+    @apply flex min-h-0 flex-1 flex-col gap-3;
+  }
+  .barra-conversas {
+    @apply grid min-h-0 flex-1 list-none gap-0.5 overflow-y-auto p-0;
+  }
+  .barra-conversas a {
+    @apply grid grid-cols-[1fr_auto] items-center gap-0.5 gap-x-2 rounded-lg px-2 py-2 text-sm
+      no-underline;
+  }
+  .barra-conversas a:hover,
+  .barra-conversas a.ativa {
+    @apply bg-white/15;
+  }
+  .barra-conversas .status {
+    @apply col-span-2 justify-self-start px-1.5 py-0 text-[10px];
+  }
+  .barra-conversas strong {
+    @apply overflow-hidden truncate font-medium;
+  }
+  .barra-conversas time {
+    @apply text-white/65;
+  }
+  .barra-conversas .vazio {
+    @apply p-2 text-sm text-white/60;
+  }
+  .filtros-barra {
+    @apply grid shrink-0 grid-cols-2 gap-1.5;
+  }
+  .filtro {
+    @apply cursor-pointer whitespace-nowrap rounded-full border border-white/35 bg-transparent
+      px-2 py-1.5 text-center text-xs font-medium text-white hover:bg-white/15;
+  }
+  .filtro[aria-pressed="true"] {
+    @apply border-white bg-white font-semibold text-ink-light;
+  }
+  .filtro:focus-visible {
+    @apply outline outline-2 outline-white;
+  }
+  .dica-menu {
+    @apply hidden;
+  }
+  .topo-movel {
+    @apply hidden;
+  }
+
+  /* Bloco de conta fixo no rodapé da sidebar */
+  .conta-rodape {
+    @apply shrink-0 border-t border-white/10 p-2;
+  }
+  .conta {
+    @apply relative;
+  }
+  .conta-botao {
+    @apply flex w-full items-center gap-2 rounded-lg border-none bg-transparent px-1.5 py-1.5
+      text-left text-white hover:bg-white/10;
+  }
+  .avatar {
+    @apply flex h-8 w-8 flex-none items-center justify-center rounded-full bg-brand-500
+      text-sm font-semibold text-white;
+  }
+  .conta-email {
+    @apply min-w-0 flex-1 truncate text-sm text-white/85;
+  }
+  .conta-botao .chevron {
+    @apply h-4 w-4 flex-none text-white/50;
+  }
+  .conta-botao[aria-expanded="true"] .chevron {
+    @apply rotate-180;
+  }
+
+  .popover {
+    @apply absolute bottom-full left-0 z-20 mb-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl
+      border border-border-light bg-white p-2 text-ink-light shadow-lg
+      dark:border-border-dark dark:bg-surface-dark-raised dark:text-ink-dark;
+  }
+  .popover-email {
+    @apply truncate px-2 py-1.5 text-xs text-ink-muted dark:text-ink-dark-muted;
+  }
+  .popover-divisor {
+    @apply my-1.5 border-0 border-t border-border-light dark:border-border-dark;
+  }
+  .popover-item {
+    @apply flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-2
+      text-left text-sm text-ink-light no-underline hover:bg-black/5
+      dark:text-ink-dark dark:hover:bg-white/10;
+  }
+  .popover-item svg {
+    @apply h-4 w-4 flex-none text-ink-muted dark:text-ink-dark-muted;
+  }
+  .popover-item-form {
+    @apply m-0;
+  }
+  .popover-sair {
+    @apply font-normal normal-case tracking-normal;
+  }
+
+  /* Segmented control (tema) */
+  .segmented {
+    @apply grid grid-cols-3 gap-1 rounded-lg bg-black/5 p-1 dark:bg-white/5;
+  }
+  .segmented-opcao {
+    @apply flex flex-col items-center gap-1 rounded-md border-none bg-transparent px-1 py-1.5
+      text-[11px] font-medium text-ink-muted dark:text-ink-dark-muted;
+  }
+  .segmented-opcao svg {
+    @apply h-4 w-4;
+  }
+  .segmented-opcao.ativa {
+    @apply bg-white text-ink-light shadow-sm dark:bg-surface-dark dark:text-ink-dark;
+  }
+  .segmented-opcao:hover:not(.ativa) {
+    @apply text-ink-light dark:text-ink-dark;
+  }
+
+  /* Abas de Configurações */
+  .abas {
+    @apply my-3 flex flex-wrap gap-1 border-b border-border-light dark:border-border-dark;
+  }
+  .abas a {
+    @apply rounded-t-lg border border-transparent border-b-0 px-3.5 py-2 text-sm text-ink-muted
+      no-underline dark:text-ink-dark-muted;
+  }
+  .abas a.ativa {
+    @apply border-border-light bg-white font-semibold text-ink-light
+      dark:border-border-dark dark:bg-surface-dark-raised dark:text-ink-dark;
+  }
+
+  /* Texto livre / árvore de informações */
+  .texto-livre {
+    @apply grid gap-2;
+  }
+  .texto-livre label {
+    @apply text-sm font-semibold;
+  }
+  .arvore {
+    @apply grid list-none gap-2.5 p-0;
+  }
+  .arvore .arvore {
+    @apply ml-[18px] mt-2.5 border-l-2 border-border-light pl-[18px] dark:border-border-dark;
+  }
+  .arvore p {
+    @apply mt-0.5 whitespace-pre-wrap text-sm;
+    overflow-wrap: anywhere;
+  }
+  .no {
+    @apply grid gap-2 rounded-lg border border-border-light p-2.5 dark:border-border-dark;
+  }
+  .no label {
+    @apply grid gap-1 text-[13px] font-semibold;
+  }
+
+  @media (max-width: 767px) {
+    .painel {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "topo" "barra" "main";
+    }
+    .topo-movel {
+      @apply flex items-center justify-between gap-3 bg-ink-light px-4 py-3 text-white
+        dark:bg-surface-dark-raised;
+      grid-area: topo;
+    }
+    .barra {
+      @apply static hidden h-auto max-h-[75vh];
+      grid-area: barra;
+    }
+    .barra.aberta {
+      @apply flex;
+    }
+    .alternar {
+      @apply border-white/50 bg-transparent;
+    }
+    main {
+      @apply px-3 py-4 pb-10;
+      grid-area: main;
+    }
+    .acoes {
+      @apply flex-wrap;
+    }
+    .dica-menu {
+      @apply block;
+    }
+  }
+
+  /* Conversa: cabeçalho e rodapé fixos; só o histórico rola */
+  main.tela-conversa {
+    @apply max-w-none flex-col p-0;
+    display: flex;
+    height: 100vh;
+    height: 100dvh;
+  }
+  .conversa-corpo {
+    @apply flex min-h-0 flex-1 flex-col;
+  }
+  .conversa-corpo .cabecalho {
+    @apply m-0 flex-none border-b border-border-light bg-white px-4 py-3
+      dark:border-border-dark dark:bg-surface-dark-raised;
+  }
+  .conversa-corpo .cabecalho h1 {
+    overflow-wrap: anywhere;
+  }
+  .conversa-corpo .historico {
+    @apply m-0 min-h-0 flex-1 overflow-y-auto p-4;
+  }
+  .rodape {
+    @apply flex-none border-t border-border-light bg-white px-4 py-2.5
+      dark:border-border-dark dark:bg-surface-dark-raised;
+  }
+  .rodape .aviso {
+    @apply mb-2 mt-0;
+  }
+  .rodape .nota {
+    @apply mt-1.5;
+  }
+  .linha-envio {
+    @apply flex items-end gap-2;
+  }
+  .linha-envio textarea {
+    @apply max-h-[30vh] flex-1 resize-none;
+  }
+  .linha-envio button:disabled {
+    @apply cursor-progress opacity-60;
+  }
+
+  @media (max-width: 767px) {
+    main.tela-conversa {
+      height: calc(100dvh - 56px);
+    }
+    .conversa-corpo .cabecalho {
+      @apply px-3 py-2;
+    }
+    .conversa-corpo .cabecalho h1 {
+      @apply text-lg;
+    }
+    .conversa-corpo .historico {
+      @apply p-3;
+    }
+    .rodape {
+      @apply px-3 py-2;
+    }
+  }
+
+  .contador {
+    @apply inline-block min-w-[18px] rounded-full bg-brand-500 px-1.5 text-xs leading-[18px]
+      text-white;
+  }
+
+  /* Horário de funcionamento */
+  .dia-horario {
+    @apply grid grid-cols-[9em_1fr_1fr] items-end gap-2 gap-x-3;
+  }
+  .dia-horario label.aberto {
+    @apply flex items-center gap-2 pb-2;
+  }
+  .dia-horario input[type="checkbox"] {
+    @apply w-auto;
+  }
+  @media (max-width: 600px) {
+    .dia-horario {
+      @apply grid-cols-2;
+    }
+    .dia-horario label.aberto {
+      @apply col-span-2 pb-0;
+    }
+  }
+
+  /* Serviços */
+  .servicos-lista {
+    @apply grid gap-2;
+  }
+  .servico-linha {
+    @apply grid grid-cols-[2fr_1fr_1fr_3fr_auto] items-center gap-2;
+  }
+  .servico-cabecalho {
+    @apply text-xs font-semibold text-ink-muted dark:text-ink-dark-muted;
+  }
+  .servico-linha label.ativo {
+    @apply flex items-center gap-1.5 font-normal;
+  }
+  .servico-linha input[type="checkbox"] {
+    @apply w-auto;
+  }
+  @media (max-width: 767px) {
+    .servico-cabecalho {
+      @apply hidden;
+    }
+    .servico-linha {
+      @apply grid-cols-2 border-b border-border-light pb-3 dark:border-border-dark;
+    }
+    .servico-linha input[name^="s_nome_"],
+    .servico-linha input[name^="s_desc_"] {
+      @apply col-span-2;
+    }
+  }
+
+  /* Admin: cards de contagem no dashboard */
+  .cartoes-status {
+    @apply grid list-none grid-cols-2 gap-3 p-0 sm:grid-cols-3;
+  }
+  .cartoes-status li {
+    @apply flex flex-col gap-1 rounded-[10px] border border-border-light bg-white p-4
+      dark:border-border-dark dark:bg-surface-dark-raised;
+  }
+  .cartoes-status strong {
+    @apply text-2xl font-semibold;
+  }
+  .cartoes-status span {
+    @apply text-sm text-ink-muted dark:text-ink-dark-muted;
+  }
+
+  /* Admin: tabela */
+  table {
+    @apply w-full border-collapse text-left text-sm;
+  }
+  table th {
+    @apply border-b border-border-light bg-black/5 px-3 py-2 text-xs font-semibold
+      uppercase tracking-wide text-ink-muted dark:border-border-dark dark:bg-white/5
+      dark:text-ink-dark-muted;
+  }
+  table td {
+    @apply border-b border-border-light px-3 py-2 dark:border-border-dark;
+  }
+  table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+  table tbody tr:hover {
+    @apply bg-black/[0.03] dark:bg-white/[0.03];
+  }
+  .table-wrap td a {
+    @apply -mx-3 -my-2 block px-3 py-2 text-brand-500 no-underline hover:underline dark:text-brand-100;
+  }
+}

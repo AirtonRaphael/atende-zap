@@ -122,7 +122,7 @@ test('verificação: manda modo e token para a API e segue pelo valido', () => {
   const q = { 'hub.mode': 'subscribe', 'hub.verify_token': 'vt', 'hub.challenge': '42' };
   const req = no('API verificar token').parameters;
   assert.equal(avaliar(req.url, { $env: { API_URL: 'http://api:8000' } }),
-    'http://api:8000/whatsapp/webhook/verificar');
+    'http://api:8000/whatsapp/webhook/default/verificar');
   const corpo = Object.fromEntries(req.bodyParameters.parameters
     .map((p) => [p.name, avaliar(p.value, { $json: { query: q } })]));
   assert.deepEqual(corpo, { modo: 'subscribe', token: 'vt' });
@@ -149,7 +149,7 @@ test('validar manda o corpo cru e o header de assinatura', () => {
   assert.equal(p.contentType, 'binaryData');
   assert.equal(p.inputDataFieldName, 'data');
   assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }),
-    'http://api:8000/whatsapp/webhook/validar');
+    'http://api:8000/whatsapp/webhook/default/validar');
   assert.equal(p.sendHeaders, true);
   const [h] = p.headerParameters.parameters;
   assert.equal(h.name, 'X-Hub-Signature-256');
@@ -197,7 +197,7 @@ test('API /mensagens recebe os 4 campos', () => {
   const params = no('API /mensagens').parameters.bodyParameters.parameters;
   const corpo = Object.fromEntries(params.map((p) => [p.name, avaliar(p.value, { $json: pedido })]));
   assert.deepEqual(corpo, pedido);
-  assert.equal(avaliar(no('API /mensagens').parameters.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/mensagens');
+  assert.equal(avaliar(no('API /mensagens').parameters.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/mensagens/default');
 });
 
 test('API /mensagens espera até 60 s (o agente pode levar várias rodadas); as outras 30 s', () => {
@@ -233,14 +233,14 @@ test('roteamento por ação', () => {
 test('API enviar resposta manda telefone e texto, mesmo com aspas e quebra de linha', () => {
   const texto = 'Abrimos às 18h.\nPeça pelo "app" também.';
   const p = no('API enviar resposta').parameters;
-  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/whatsapp/enviar');
+  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/whatsapp/default/enviar');
   const corpo = JSON.parse(avaliar(p.jsonBody, { $json: { telefone: '5511999990000', texto } }));
   assert.deepEqual(corpo, { telefone: '5511999990000', texto });
 });
 
 test('aviso ao atendente usa atendente_telefone e painel_url da validação', () => {
   const p = no('API avisar atendente').parameters;
-  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/whatsapp/enviar');
+  assert.equal(avaliar(p.url, { $env: { API_URL: 'http://api:8000' } }), 'http://api:8000/whatsapp/default/enviar');
   const corpo = JSON.parse(avaliar(p.jsonBody, {
     $json: { telefone: '5511999990000', conversa_id: 7 },
     $: $validar('+55 11 98888-0000'),

@@ -47,6 +47,21 @@ FERR = [{"type": "function", "function": {"name": "f", "description": "d",
                                            "parameters": {"type": "object", "properties": {}}}}]
 
 
+def test_limite_proprio_usa_cliente_sem_retentativa_e_ignora_json():
+    llm, c = _llm(_msg(TEXTO))
+    opcoes = {}
+
+    def com_opcoes(**kw):
+        opcoes.update(kw)
+        return c
+
+    c.with_options = com_opcoes
+    llm.conversar([{"role": "user", "content": "oi"}], [], so_texto=True, limite_seg=9.0,
+                  formato_json=True)
+    assert opcoes == {"timeout": 9.0, "max_retries": 0}
+    assert "response_format" not in c.messages.kwargs
+
+
 def test_converte_historico_e_ferramentas():
     llm, c = _llm(_msg(TEXTO))
     historico = [

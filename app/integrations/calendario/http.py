@@ -29,6 +29,21 @@ def _requisitar(client: httpx.Client, token: Token, provedor: str, metodo: str, 
         raise CalendarError(f"{provedor}: {type(e).__name__}") from e
 
 
+def _apagar(client: httpx.Client, token: Token, provedor: str, url: str) -> None:
+    """DELETE; evento já inexistente (404/410) conta como apagado."""
+    try:
+        r = client.delete(url, headers={"Authorization": f"Bearer {token()}"})
+        if r.status_code in (404, 410):
+            return
+        r.raise_for_status()
+    except httpx.TimeoutException as e:
+        raise CalendarError(f"{provedor}: timeout") from e
+    except httpx.HTTPStatusError as e:
+        raise CalendarError(f"{provedor}: HTTP {e.response.status_code}") from e
+    except httpx.HTTPError as e:
+        raise CalendarError(f"{provedor}: {type(e).__name__}") from e
+
+
 class GoogleCalendarClient:
     """Agenda do Google. A conta de serviço precisa ter acesso de edição à agenda."""
 
@@ -76,6 +91,12 @@ class GoogleCalendarClient:
         if not isinstance(dados, dict) or not dados.get("id"):
             raise CalendarError("google: evento criado sem id")
         return dados["id"]
+
+    def apagar_evento(self, evento_id: str) -> None:
+        _apagar(
+            self._client, self._token, self.nome,
+            f"/calendars/{quote(self.calendar_id, safe='')}/events/{quote(evento_id, safe='')}",
+        )
 
 
 class OutlookCalendarClient:
@@ -139,3 +160,9 @@ class OutlookCalendarClient:
         if not isinstance(dados, dict) or not dados.get("id"):
             raise CalendarError("outlook: evento criado sem id")
         return dados["id"]
+
+    def apagar_evento(self, evento_id: str) -> None:
+        _apagar(
+            self._client, self._token, self.nome,
+            f"{self._base}/events/{quote(evento_id, safe='')}",
+        )

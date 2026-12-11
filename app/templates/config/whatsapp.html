@@ -1,0 +1,78 @@
+{% extends "configuracoes.html" %}
+{% block aba %}
+<p class="nota">Todos os dados do WhatsApp vêm do painel de desenvolvedor da Meta
+(<a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a>),
+no app que você criou para o WhatsApp.</p>
+
+<form method="post" action="/painel/configuracoes/whatsapp" class="cartao" autocomplete="off">
+  <h2>WhatsApp (Meta)</h2>
+  <label>ID do número de telefone (Phone number ID)
+    <input name="whatsapp_phone_number_id" value="{{ form.whatsapp_phone_number_id if 'whatsapp_phone_number_id' in form else (cfg.whatsapp_phone_number_id or '') }}" inputmode="numeric" maxlength="40" placeholder="106540352242922">
+    <small>Identificador do número que envia as mensagens.<br>
+      <b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração da API, abaixo do número em "De".</small>
+  </label>
+  <label>ID da conta do WhatsApp Business (WABA)
+    <input name="whatsapp_waba_id" value="{{ form.whatsapp_waba_id if 'whatsapp_waba_id' in form else (cfg.whatsapp_waba_id or '') }}" inputmode="numeric" maxlength="40" placeholder="1726932942388763">
+    <small>Identificador da conta do WhatsApp Business.<br>
+      <b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração da API, logo abaixo do ID do número.</small>
+  </label>
+  <label>Token de acesso
+    <input type="password" name="whatsapp_token" autocomplete="off"
+           placeholder="{{ mascara_token or 'não configurado' }}">
+    <small>A "senha" que autoriza enviar mensagens pela API da Meta. Começa com <code>EAA</code>.<br>
+      <b>Onde:</b> Configuração da API &gt; "Token de acesso temporário" (vence em 24 h).
+      Para não vencer, gere um token permanente de Usuário do sistema no Gerenciador de Negócios.<br>
+      Deixe vazio para manter o atual.</small>
+  </label>
+  <label>Chave secreta do app (App Secret)
+    <input type="password" name="whatsapp_app_secret" autocomplete="off"
+           placeholder="{{ mascara_secret or 'não configurado' }}">
+    <small>Usada para conferir que cada mensagem recebida veio mesmo da Meta. 32 caracteres (letras a–f e números).<br>
+      <b>Onde:</b> seu app &gt; Configurações do app &gt; Básico &gt; "Chave secreta do aplicativo" &gt; Mostrar.<br>
+      Deixe vazio para manter a atual.</small>
+  </label>
+
+  <button type="submit">Salvar</button>
+</form>
+
+<section class="cartao">
+  <h2>Testar</h2>
+  <p class="nota"><b>Testar conexão</b> confere o token e o ID do número na Meta.
+    <b>Ativar recebimento</b> liga a conta (WABA) a este app para a Meta mandar as mensagens; faça uma vez, depois de salvar.</p>
+  <div class="acoes">
+    <form method="post" action="/painel/configuracoes/testar"><button type="submit">Testar conexão</button></form>
+    <form method="post" action="/painel/configuracoes/ativar"><button type="submit">Ativar recebimento</button></form>
+  </div>
+</section>
+
+<section class="cartao">
+  <h2>Cole isto na Meta</h2>
+  <p class="nota"><b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração &gt; Webhook &gt; Editar.
+    Depois de verificar, em "Campos do webhook" assine <b>messages</b>.</p>
+  <div class="copiavel">
+    <label for="url-webhook">URL de callback</label>
+    <input id="url-webhook" readonly value="{{ webhook_url }}">
+    <button type="button" data-copiar="url-webhook">Copiar</button>
+    <small>Endereço público do n8n (variável N8N_WEBHOOK_URL). Com o túnel gratuito ele muda a cada reinício: atualize aqui e na Meta.</small>
+  </div>
+  <div class="copiavel">
+    <label for="verify-token">Token de verificação (verify token)</label>
+    <input id="verify-token" readonly value="{{ cfg.whatsapp_verify_token }}">
+    <button type="button" data-copiar="verify-token">Copiar</button>
+    <small>Gerado por este painel. A Meta o envia uma vez para confirmar que a URL é sua; não é o token de acesso.</small>
+  </div>
+</section>
+
+<script>
+document.querySelectorAll("[data-copiar]").forEach(function (b) {
+  b.addEventListener("click", function () {
+    var v = document.getElementById(b.dataset.copiar).value;
+    navigator.clipboard.writeText(v).then(function () {
+      b.textContent = "Copiado";
+      setTimeout(function () { b.textContent = "Copiar"; }, 1500);
+    });
+  });
+});
+</script>
+
+{% endblock %}

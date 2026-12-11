@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block titulo %}Login{% endblock %}
+{% block corpo %}
+<main class="login">
+  <form method="post" action="/login" class="cartao" autocomplete="off" style="max-width:320px;margin:10vh auto;">
+    <h2>Entrar</h2>
+    {% if erro %}<p class="erro">{{ erro }}</p>{% endif %}
+    <label>E-mail
+      <input type="email" name="email" required autofocus>
+    </label>
+    <label>Senha
+      <input type="password" name="senha" required>
+    </label>
+    <button type="submit">Entrar</button>
+    <p class="nota" style="margin:.5rem 0 0;text-align:center;"><a class="voltar" href="/termos">Termos de Uso</a></p>
+  </form>
+</main>
+{% endblock %}

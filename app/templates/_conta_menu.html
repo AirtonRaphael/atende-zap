@@ -1,0 +1,96 @@
+<div class="conta">
+  <button type="button" class="conta-botao" id="conta-botao" aria-haspopup="true" aria-expanded="false" aria-controls="conta-popover">
+    <span class="avatar" aria-hidden="true">{{ usuario.email[0] | upper }}</span>
+    <span class="conta-email">{{ usuario.email }}</span>
+    <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m6 9 6 6 6-6"></path>
+    </svg>
+  </button>
+  <div class="popover" id="conta-popover" role="menu" hidden>
+    <p class="popover-email">{{ usuario.email }}</p>
+
+    <div class="segmented" role="radiogroup" aria-label="Tema">
+      <button type="button" class="segmented-opcao" data-tema="claro" role="radio" aria-checked="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg>
+        <span>Claro</span>
+      </button>
+      <button type="button" class="segmented-opcao" data-tema="sistema" role="radio" aria-checked="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
+        <span>Sistema</span>
+      </button>
+      <button type="button" class="segmented-opcao" data-tema="escuro" role="radio" aria-checked="false">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path></svg>
+        <span>Escuro</span>
+      </button>
+    </div>
+
+    {% if configuracoes_href %}
+    <hr class="popover-divisor">
+    <a href="{{ configuracoes_href }}" class="popover-item">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg>
+      <span>Configurações</span>
+    </a>
+    {% endif %}
+
+    <hr class="popover-divisor">
+    <form method="post" action="/logout" class="popover-item-form">
+      <button type="submit" class="popover-item popover-sair">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><polyline points="16 17 21 12 16 7"></polyline><line x1="21" y1="12" x2="9" y2="12"></line></svg>
+        <span>Sair</span>
+      </button>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  var raiz = document.getElementById("conta-botao");
+  if (!raiz || raiz.dataset.ligado) return;
+  raiz.dataset.ligado = "1";
+
+  var botao = raiz, pop = document.getElementById("conta-popover");
+  var opcoes = pop.querySelectorAll(".segmented-opcao");
+
+  function fechar() {
+    pop.hidden = true;
+    botao.setAttribute("aria-expanded", "false");
+  }
+  function abrir() {
+    marcarAtiva();
+    pop.hidden = false;
+    botao.setAttribute("aria-expanded", "true");
+  }
+  function marcarAtiva() {
+    var atual = localStorage.getItem("tema") || "sistema";
+    opcoes.forEach(function (o) {
+      var ativa = o.dataset.tema === atual;
+      o.classList.toggle("ativa", ativa);
+      o.setAttribute("aria-checked", ativa ? "true" : "false");
+    });
+  }
+  function aplicarTema(valor) {
+    if (valor === "sistema") {
+      localStorage.removeItem("tema");
+    } else {
+      localStorage.setItem("tema", valor);
+    }
+    var escuro = valor === "escuro" ||
+      (valor === "sistema" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", escuro);
+    marcarAtiva();
+  }
+
+  botao.addEventListener("click", function (e) {
+    e.stopPropagation();
+    if (pop.hidden) abrir(); else fechar();
+  });
+  opcoes.forEach(function (o) {
+    o.addEventListener("click", function () { aplicarTema(o.dataset.tema); });
+  });
+  document.addEventListener("click", function (e) {
+    if (!pop.hidden && !pop.contains(e.target) && e.target !== botao) fechar();
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !pop.hidden) { fechar(); botao.focus(); }
+  });
+})();
+</script>

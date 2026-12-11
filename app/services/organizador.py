@@ -19,17 +19,22 @@ Receba o texto livre escrito pelo dono e devolva a base de conhecimento em árvo
 Regras:
 - Responda apenas com JSON puro, sem explicações, neste formato:
   {"nos": [{"titulo": "...", "conteudo": "...", "filhos": [ ... ]}], "lacunas": ["..."]}
+- Serviços, preços, horário de funcionamento, endereço, contato e formas de pagamento são \
+cadastrados em outro lugar, em formulário; este texto complementa esses dados (dúvidas \
+frequentes, explicações, preparo, cuidados e regras especiais). Organize o que o texto trouxer, \
+sem inventar nem completar o que faltar.
 - Preserve o conteúdo literalmente: não reescreva, não resuma, não arredonde nem altere \
-valores (preços, horários, telefones, endereços, prazos). Não invente nada.
-- Agrupe por assunto (por exemplo serviços, preços, horário de funcionamento, endereço, \
-formas de pagamento, regras de cancelamento).
+valores (preços, durações, horários, telefones, endereços, prazos). Não invente nada.
+- Agrupe por assunto (por exemplo dúvidas frequentes, preparo para o atendimento, cuidados \
+depois, promoções).
 - Títulos curtos, de poucas palavras.
 - No máximo 3 níveis de profundidade (nó, filho, neto). O que não couber em subníveis \
 fica no conteúdo do nó.
 - Todo trecho do texto deve aparecer em algum nó.
-- Em "lacunas", liste em português os assuntos comuns que o texto não cobre, entre: preços, \
-horário de funcionamento, endereço, formas de pagamento, cancelamento e remarcação. \
-Cada item é uma frase curta, como "faltou: horário de funcionamento". \
+- Em "lacunas", liste em português os assuntos comuns que o texto não cobre, entre: dúvidas \
+frequentes dos clientes, preparo antes do atendimento, cuidados depois, contraindicações e \
+promoções. \
+Cada item é uma frase curta, como "faltou: contraindicações". \
 Se nada faltar, use lista vazia."""
 
 _NUMERO = re.compile(r"\d+(?:[.,:]\d+)*")
@@ -48,7 +53,7 @@ class ResultadoOrganizacao:
     numeros_ausentes: list[str]
 
 
-def _extrair_json(bruto: str) -> Any:
+def extrair_json(bruto: str) -> Any:
     texto = bruto.strip()
     bloco = _BLOCO.search(texto)
     if bloco:
@@ -91,7 +96,8 @@ def _numeros(texto: str) -> list[str]:
     return _NUMERO.findall(_ESPACO_ENTRE_DIGITOS.sub("", texto))
 
 
-def _numeros_ausentes(texto: str, nos: list[No]) -> list[str]:
+def numeros_ausentes(texto: str, nos: list[No]) -> list[str]:
+    """Números do texto livre que não aparecem na árvore (alerta para o dono)."""
     # Comparação por conjunto: valores repetidos no texto não são contados.
     presentes = set(_numeros(conhecimento.texto_completo(nos)))
     ausentes: list[str] = []
@@ -110,7 +116,7 @@ def organizar(llm: LLM, texto: str) -> ResultadoOrganizacao:
     bruto = llm.responder(
         [{"role": "system", "content": INSTRUCOES}, {"role": "user", "content": texto}]
     )
-    dados = _extrair_json(bruto)
+    dados = extrair_json(bruto)
     if not isinstance(dados, dict):
         raise OrganizacaoInvalida("Formato inesperado na resposta da IA.")
     nos = _converter(dados.get("nos"), 1)
@@ -120,11 +126,11 @@ def organizar(llm: LLM, texto: str) -> ResultadoOrganizacao:
     if not isinstance(lacunas_brutas, list):
         raise OrganizacaoInvalida("Formato inesperado na resposta da IA.")
     lacunas = [x.strip() for x in lacunas_brutas if isinstance(x, str) and x.strip()]
-    return ResultadoOrganizacao(nos, lacunas, _numeros_ausentes(texto, nos))
+    return ResultadoOrganizacao(nos, lacunas, numeros_ausentes(texto, nos))
 
 
-def organizar_e_gravar(session: Session, llm: LLM) -> ResultadoOrganizacao:
+def organizar_e_gravar(session: Session, tenant_id: int, llm: LLM) -> ResultadoOrganizacao:
     """Organiza `informacoes_texto` e substitui o rascunho (zera `arvore_editada`)."""
-    resultado = organizar(llm, configuracao.obter(session).informacoes_texto)
-    conhecimento.substituir(session, RASCUNHO, resultado.nos)
+    resultado = organizar(llm, configuracao.obter(session, tenant_id).informacoes_texto)
+    conhecimento.substituir(session, tenant_id, RASCUNHO, resultado.nos)
     return resultado

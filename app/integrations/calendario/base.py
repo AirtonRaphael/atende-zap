@@ -16,3 +16,8 @@ class CalendarClient(Protocol):
     def criar_evento(self, titulo: str, inicio: datetime, fim: datetime, descricao: str) -> str:
         """Cria o evento e devolve o id dele no provedor."""
         ...
+
+    def apagar_evento(self, evento_id: str) -> None:
+        """Apaga o evento (usado para desfazer uma reserva que não chegou a ser gravada).
+        Evento que já não existe não é erro."""
+        ...

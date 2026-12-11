@@ -14,21 +14,27 @@ from app.services.agente import RESPOSTA_ERRO_LLM  # noqa: F401 (reexporta)
 from app.services.clientes import obter_cliente
 
 
-def ja_processada(session: Session, wa_message_id: str) -> bool:
-    stmt = select(Mensagem.id).where(Mensagem.wa_message_id == wa_message_id)
+def ja_processada(session: Session, tenant_id: int, wa_message_id: str) -> bool:
+    stmt = select(Mensagem.id).where(
+        Mensagem.tenant_id == tenant_id, Mensagem.wa_message_id == wa_message_id
+    )
     return session.scalar(stmt) is not None
 
 
-def obter_conversa_aberta(session: Session, cliente: Cliente) -> Conversa:
+def obter_conversa_aberta(session: Session, tenant_id: int, cliente: Cliente) -> Conversa:
     stmt = (
         select(Conversa)
-        .where(Conversa.cliente_id == cliente.id, Conversa.status != StatusConversa.fechada)
+        .where(
+            Conversa.tenant_id == tenant_id,
+            Conversa.cliente_id == cliente.id,
+            Conversa.status != StatusConversa.fechada,
+        )
         .order_by(Conversa.id.desc())
         .limit(1)
     )
     conversa = session.scalar(stmt)
     if conversa is None:
-        conversa = Conversa(cliente_id=cliente.id, status=StatusConversa.bot)
+        conversa = Conversa(tenant_id=tenant_id, cliente_id=cliente.id, status=StatusConversa.bot)
         session.add(conversa)
         session.flush()
     return conversa
@@ -36,6 +42,7 @@ def obter_conversa_aberta(session: Session, cliente: Cliente) -> Conversa:
 
 def _responder_bot(
     session: Session,
+    tenant_id: int,
     conversa: Conversa,
     telefone: str,
     texto: str,
@@ -44,7 +51,8 @@ def _responder_bot(
 ) -> MensagemSaida:
     """Grava a resposta do bot. `consumo` None = não passou pelo agente (tokens NULL)."""
     mensagem = Mensagem(
-        conversa_id=conversa.id, direcao=Direcao.saida, origem=Origem.bot, texto=texto
+        tenant_id=tenant_id, conversa_id=conversa.id, direcao=Direcao.saida, origem=Origem.bot,
+        texto=texto,
     )
     if consumo is not None:
         mensagem.tokens_entrada = consumo.entrada
@@ -56,15 +64,17 @@ def _responder_bot(
 
 
 def processar(
-    session: Session, llm: LLM, calendario: CalendarClient, entrada: MensagemEntrada
+    session: Session, tenant_id: int, llm: LLM, calendario: CalendarClient,
+    entrada: MensagemEntrada,
 ) -> MensagemSaida:
-    if ja_processada(session, entrada.wa_message_id):
+    if ja_processada(session, tenant_id, entrada.wa_message_id):
         return MensagemSaida(acao=Acao.ignorar, telefone=entrada.telefone)
 
-    cliente = obter_cliente(session, entrada.telefone, entrada.nome)
-    conversa = obter_conversa_aberta(session, cliente)
+    cliente = obter_cliente(session, tenant_id, entrada.telefone, entrada.nome)
+    conversa = obter_conversa_aberta(session, tenant_id, cliente)
     session.add(
         Mensagem(
+            tenant_id=tenant_id,
             conversa_id=conversa.id,
             direcao=Direcao.entrada,
             origem=Origem.cliente,
@@ -87,25 +97,35 @@ def processar(
         )
 
     if handoff.pediu_humano(entrada.texto):
-        handoff.transferir(conversa)
+        handoff.transferir(conversa, handoff.MotivoTransferencia.pedido_cliente)
         return _responder_bot(
-            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA_PEDIDO,
+            session, tenant_id, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA_PEDIDO,
             Acao.transferir,
         )
 
-    r = agente.responder(session, llm, calendario, conversa, entrada.telefone, cliente.nome)
+    r = agente.responder(
+        session, tenant_id, llm, calendario, conversa, entrada.telefone, cliente.nome
+    )
+    # o agente leva segundos: se o atendente assumiu pelo portal nesse meio-tempo
+    # (outra transação, já confirmada), a resposta do bot é descartada
+    session.refresh(conversa, ["status"])
+    if conversa.status == StatusConversa.humano:
+        session.rollback()
+        return MensagemSaida(
+            acao=Acao.aguardar_humano, telefone=entrada.telefone, conversa_id=conversa.id
+        )
     if r.transferir:
-        handoff.transferir(conversa)
+        handoff.transferir(conversa, r.motivo)
         return _responder_bot(
-            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA, Acao.transferir,
-            r.consumo,
+            session, tenant_id, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA,
+            Acao.transferir, r.consumo,
         )
     if handoff.registrar_resultado(conversa, r.falhou):
-        handoff.transferir(conversa)
+        handoff.transferir(conversa, handoff.MotivoTransferencia.falhas_seguidas)
         return _responder_bot(
-            session, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA,
+            session, tenant_id, conversa, entrada.telefone, handoff.TEXTO_TRANSFERENCIA,
             Acao.transferir, r.consumo,
         )
     return _responder_bot(
-        session, conversa, entrada.telefone, r.texto, Acao.responder, r.consumo
+        session, tenant_id, conversa, entrada.telefone, r.texto, Acao.responder, r.consumo
     )

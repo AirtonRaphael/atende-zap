@@ -11,5 +11,6 @@ DEMO = [
 ]
 
 
-def publicar_demo(session: Session) -> None:
-    conhecimento.substituir(session, conhecimento.PUBLICADO, DEMO)
+def publicar_demo(session: Session, tenant_id: int) -> None:
+    conhecimento.substituir(session, tenant_id, conhecimento.PUBLICADO, DEMO)
+    session.commit()

@@ -3,17 +3,22 @@
 Este guia explica cada peça do workflow e traz um roteiro de testes que você faz
 sozinho, do mais simples (curl na API) ao WhatsApp de verdade.
 
+**Multi-tenant:** cada tenant tem seu próprio app da Meta e seu próprio workflow n8n,
+identificado pelo `slug` do tenant (cadastrado no painel `/admin`). Os exemplos abaixo usam
+o slug `padaria-joao`; troque pelo slug do seu tenant (ou gere/importe sem `SLUG` pro tenant
+`default`, usado nos testes). Veja [n8n/README.md](../n8n/README.md#multi-tenant-um-workflow-por-tenant).
+
 ## 1. A ideia geral
 
 ```
 WhatsApp do cliente
       │
       ▼
-Meta (Cloud API) ──POST──► n8n /webhook/whatsapp ──► FastAPI /whatsapp/webhook/validar
-                                  │                   FastAPI /mensagens
+Meta (Cloud API) ──POST──► n8n /webhook/whatsapp ──► FastAPI /whatsapp/webhook/padaria-joao/validar
+                                  │                   FastAPI /mensagens/padaria-joao
                                   │◄───── { acao, texto } ───┘
                                   ▼
-             n8n manda o texto para FastAPI /whatsapp/enviar ──► Cloud API ──► WhatsApp do cliente
+             n8n manda o texto para FastAPI /whatsapp/padaria-joao/enviar ──► Cloud API ──► WhatsApp do cliente
 ```
 
 Divisão de trabalho:
@@ -68,7 +73,7 @@ e espera receber `1234` de volta, em texto puro. O n8n não sabe qual é o seu t
 
 1. **Webhook verificação (GET)**: escuta GET em `/whatsapp`. Está em modo
    *"Respond: Using 'Respond to Webhook' node"*, ou seja, a resposta HTTP é decidida mais à frente.
-2. **API verificar token** (HTTP Request): `POST {{ $env.API_URL }}/whatsapp/webhook/verificar`
+2. **API verificar token** (HTTP Request): `POST {{ $env.API_URL }}/whatsapp/webhook/padaria-joao/verificar`
    com `{modo, token}` tirados da query. A API compara com o verify token salvo em
    Painel > Configurações e responde `{"valido": true}` ou `false`.
 3. **Token ok?** (IF): `valido` é `true`?
@@ -81,7 +86,7 @@ e espera receber `1234` de volta, em texto puro. O n8n não sabe qual é o seu t
 5. **Webhook mensagens (POST)**: escuta POST em `/whatsapp`.
    - *Respond: Immediately*: a Meta recebe 200 na hora. Se demorar, ela reenvia a mesma mensagem.
    - *Raw Body* ligado: além do JSON já lido (`$json.body`), guarda o corpo **exatamente** como chegou, em binário (`data`). A assinatura é calculada sobre esses bytes exatos.
-6. **API validar assinatura** (HTTP Request): `POST /whatsapp/webhook/validar`, enviando o corpo cru
+6. **API validar assinatura** (HTTP Request): `POST /whatsapp/webhook/padaria-joao/validar`, enviando o corpo cru
    (*Body Content Type: n8n Binary File*, campo `data`) e o header
    `X-Hub-Signature-256` copiado do webhook. A API recalcula o HMAC com o App Secret e responde:
    `valida` (true/false), `body` (o JSON da Meta já lido), `atendente_telefone` e `painel_url`.
@@ -98,15 +103,15 @@ e espera receber `1234` de volta, em texto puro. O n8n não sabe qual é o seu t
     - `texto`: depende do `type` (texto, botão, lista; áudio/imagem viram "(cliente enviou ... não suportada)")
     - `wa_message_id`: `$json.id`
 11. **Tem texto?** (Filter): descarta mensagem só com espaços. Sem ele, a API responderia 422 e a execução inteira falharia.
-12. **API /mensagens** (HTTP Request): `POST {{ $env.API_URL }}/mensagens` com os 4 campos.
+12. **API /mensagens** (HTTP Request): `POST {{ $env.API_URL }}/mensagens/padaria-joao` com os 4 campos.
     `API_URL` é `http://api:8000`: dentro do Docker, os containers se acham pelo nome do serviço.
 13. A saída da API vai para **dois IFs em paralelo**:
     - **Tem resposta?** (IF com **OR**): `acao` é `responder` ou `transferir`?
-      → **API enviar resposta** (HTTP): `POST /whatsapp/enviar` com `{telefone, texto}`.
+      → **API enviar resposta** (HTTP): `POST /whatsapp/padaria-joao/enviar` com `{telefone, texto}`.
       A API fala com a Cloud API usando o token salvo no painel.
     - **Avisar atendente?** (IF com **AND**): `acao` é `transferir` **e** o `atendente_telefone`
       (vindo de **API validar assinatura**) está preenchido?
-      → **API avisar atendente** (HTTP): `POST /whatsapp/enviar` para o telefone do atendente, com o
+      → **API avisar atendente** (HTTP): `POST /whatsapp/padaria-joao/enviar` para o telefone do atendente, com o
       telefone do cliente e o link `painel_url/painel/conversas/{conversa_id}`.
 
 ### A credencial única
@@ -122,7 +127,7 @@ na URL do GET de verificação da Meta (`hub.verify_token`), então aparece nos 
 O JSON é gerado por `scripts/gerar_workflow.py`, e `n8n/test/workflow.test.js` avalia as
 expressões de cada nó com mensagens de exemplo (sem subir o n8n). Você pode mexer à vontade
 na tela para aprender, mas para a mudança ficar no projeto: edite o gerador, rode
-`make workflow`, rode `make test-n8n` e importe de novo.
+`make workflow SLUG=<slug>`, rode `make test-n8n` e importe de novo (`make n8n-import SLUG=<slug>`).
 
 ## 4. Preparar o ambiente (uma vez)
 
@@ -134,16 +139,17 @@ Rode na pasta do projeto. Cada passo diz o que ele faz.
 docker compose exec api alembic upgrade head
 ```
 
-**4.2 Popular a base de conhecimento da pizzaria de exemplo:**
+**4.2 Preparar a configuração do negócio:**
 
 ```bash
 docker compose exec api python -m app.seed
 ```
 
-A base de conhecimento (texto livre, organizado em árvore) será preenchida em Configurações > Informações,
-ainda por vir. Até lá, o texto do FAQ migrado fica em `configuracao.informacoes_texto`.
+Isso só garante a linha de configuração. A base de conhecimento é preenchida em Painel >
+Configurações > Informações: escreva o texto, **Organizar**, confira o rascunho e **Publicar**.
+Até publicar, o bot transfere as perguntas sobre o negócio para uma pessoa.
 
-**4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > Inteligência artificial,
+**4.3 Configurar a IA**: a IA é a sua conta no provedor. Em Painel > Configurações > IA,
 escolha o provedor, informe o modelo e cole a chave de API; salve e clique em **Testar IA**.
 Sem isso, o bot responde "Tive um problema para responder agora".
 
@@ -152,7 +158,8 @@ Sem isso, o bot responde "Tive um problema para responder agora".
 - `API_TOKEN`: a chave que o n8n manda para a API (`openssl rand -hex 32`).
 - `CONFIG_CHAVE`: chave que cifra os segredos salvos no banco. Gere com
   `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` e guarde: sem ela os segredos não abrem.
-- `PAINEL_SENHA`: a senha do painel. `PAINEL_URL` e `N8N_WEBHOOK_URL` já vêm com o valor local.
+- `JWT_CHAVE`: segredo que assina os tokens de login do painel/admin (`openssl rand -hex 32`).
+  `PAINEL_URL` e `N8N_WEBHOOK_URL` já vêm com o valor local.
 
 Token da Meta, Phone number ID, App Secret, verify token e telefone do atendente **não** vão
 mais no `.env`: ficam em Painel > Configurações (passo 4.9). Depois de mudar o `.env`, recrie os containers:
@@ -166,13 +173,13 @@ docker compose up -d api n8n
 **4.6 Importar o workflow.** Pela linha de comando:
 
 ```bash
-make n8n-import
+make n8n-import SLUG=padaria-joao   # ou sem SLUG pro tenant default
 ```
 
 ou pela tela: **Workflows > ⋯ > Import from file** e escolha `n8n/workflows/atendente-whatsapp.json`.
 Abra o workflow "Atendente WhatsApp": são 17 nós e 2 notas explicativas.
 
-O arquivo tem um ID fixo: rodar `make n8n-import` de novo **atualiza** o mesmo workflow (não cria
+O arquivo tem um ID fixo por tenant: rodar `make n8n-import SLUG=<slug>` de novo **atualiza** o mesmo workflow (não cria
 cópia). O import sempre deixa o workflow desativado; depois de importar, clique em **Publish** outra vez.
 
 **4.7 Criar a credencial.** Em **Overview > Credentials > Create credential**, tipo **Header Auth**:
@@ -187,9 +194,17 @@ O nó mostra um aviso vermelho enquanto a credencial não estiver escolhida.
 
 **4.8 Ativar:** use o botão de ativar/publicar no topo do editor. Só assim a Production URL (`/webhook/whatsapp`) passa a responder.
 
-**4.9 Salvar a configuração do WhatsApp no painel.** Com `CONFIG_CHAVE` no `.env` e a API recriada
-(`docker compose up -d api n8n`, passo 4.4), abra http://localhost:8000/painel/configuracoes
-(usuário `admin`, senha do `PAINEL_SENHA`).
+**4.9 Criar o login e salvar a configuração do WhatsApp no painel.** O painel usa login por
+e-mail/senha (JWT), não mais usuário fixo do `.env`. Crie o primeiro admin da plataforma:
+
+```bash
+make criar-admin
+```
+
+Faça login em http://localhost:8000/login com esse e-mail/senha: você cai no painel `/admin`.
+Crie um tenant (negócio) e o usuário assinante dele em **Tenants > Criar**. Saia e entre de novo
+com o login do assinante — agora você cai em http://localhost:8000/painel/configuracoes, que é
+onde fica a configuração do WhatsApp daquele negócio.
 
 Para os **testes locais** (Testes 1 a 7), preencha valores de mentira e clique **Salvar**:
 
@@ -212,7 +227,7 @@ Se você já usava uma versão em que o token da Meta ficava no `.env` e no n8n:
    segredos salvos não abrem.
 3. Defina `API_TOKEN` no `.env` (`openssl rand -hex 32`). Sem ele as rotas `/whatsapp/*` respondem 503.
 4. `docker compose up -d api n8n` para recriar os containers com o `.env` novo.
-5. Reimporte o workflow (`make n8n-import`) e publique-o de novo. Se aparecerem dois "Atendente WhatsApp" (imports antigos sem ID fixo), apague o que não estiver publicado.
+5. Reimporte o workflow (`make n8n-import SLUG=<slug>`) e publique-o de novo. Se aparecerem dois workflows do mesmo tenant (imports antigos sem ID fixo), apague o que não estiver publicado.
 6. Em **Painel > Configurações**, preencha token, Phone number ID, WABA, App Secret e telefone do atendente.
 7. Na Meta, recadastre o webhook com o **novo verify token** (gerado pelo painel, bloco "Cole isto na Meta").
 8. No n8n, apague a credencial antiga **WhatsApp Cloud API**.
@@ -225,7 +240,7 @@ Faça na ordem. Cada teste isola uma camada; se algo falhar, você sabe onde olh
 ### Teste 1: API sozinha, sem n8n
 
 ```bash
-curl -s -X POST localhost:8000/mensagens \
+curl -s -X POST localhost:8000/mensagens/padaria-joao \
   -H 'Content-Type: application/json' \
   -d '{"telefone":"5511999990000","texto":"que horas abre?","wa_message_id":"teste-1"}'
 ```
@@ -328,7 +343,7 @@ A primeira responde "Não encontrei essa informação", a segunda transfere.
 
 ### Teste 7: painel
 
-Abra http://localhost:8000/painel (usuário `admin`, senha do `PAINEL_SENHA`).
+Abra http://localhost:8000/painel e faça login com o usuário assinante criado no passo 4.9.
 
 - O filtro **Com humano** mostra Maria e João.
 - Abra a Maria, veja o histórico e clique **Devolver para o bot**.

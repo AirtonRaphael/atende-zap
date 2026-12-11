@@ -46,7 +46,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.API_URL }}/whatsapp/webhook/verificar",
+        "url": "={{ $env.API_URL }}/whatsapp/webhook/default/verificar",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -187,7 +187,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.API_URL }}/whatsapp/webhook/validar",
+        "url": "={{ $env.API_URL }}/whatsapp/webhook/default/validar",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -381,7 +381,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.API_URL }}/mensagens",
+        "url": "={{ $env.API_URL }}/mensagens/default",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -469,7 +469,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.API_URL }}/whatsapp/enviar",
+        "url": "={{ $env.API_URL }}/whatsapp/default/enviar",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,
@@ -539,7 +539,7 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "={{ $env.API_URL }}/whatsapp/enviar",
+        "url": "={{ $env.API_URL }}/whatsapp/default/enviar",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "sendBody": true,

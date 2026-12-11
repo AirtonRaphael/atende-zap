@@ -35,3 +35,7 @@ class FakeCalendar:
         evento = EventoFake(f"fake-{len(self.eventos) + 1}", titulo, inicio, fim, descricao)
         self.eventos.append(evento)
         return evento.id
+
+    def apagar_evento(self, evento_id: str) -> None:
+        self._checar()
+        self.eventos = [e for e in self.eventos if e.id != evento_id]

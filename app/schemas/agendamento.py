@@ -19,3 +19,4 @@ class AgendamentoOut(BaseModel):
     inicio: datetime
     fim: datetime
     status: str
+    servico: str | None = None

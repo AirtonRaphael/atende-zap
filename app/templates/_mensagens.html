@@ -1,0 +1,7 @@
+{% for m in mensagens %}
+<li class="msg msg-{{ m.origem.value }}" data-id="{{ m.id }}">
+  <span class="autor">{{ {"cliente": "Cliente", "bot": "Bot", "humano": "Atendente"}[m.origem.value] }}</span>
+  <p>{{ m.texto }}</p>
+  <time datetime="{{ m.criado_em.isoformat() }}">{{ m.criado_em.strftime("%d/%m %H:%M") }}</time>
+</li>
+{% endfor %}

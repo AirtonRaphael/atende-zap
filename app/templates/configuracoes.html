@@ -1,125 +1,18 @@
-{% extends "base.html" %}
+{% extends "layout.html" %}
+{% set secao = "configuracoes" %}
 {% block titulo %}Configurações{% endblock %}
 {% block conteudo %}
-<p><a class="voltar" href="/painel">← Conversas</a></p>
 <h1>Configurações</h1>
+
+<nav class="abas" aria-label="Configurações">
+  {% for chave, rotulo in abas %}
+  <a href="/painel/configuracoes/{{ chave }}"{% if aba == chave %} aria-current="page" class="ativa"{% endif %}>{{ rotulo }}</a>
+  {% endfor %}
+</nav>
 
 {% if sem_api_token %}<p class="aviso erro" role="alert">Defina API_TOKEN no .env: sem ele as rotas /whatsapp respondem 503 e o n8n não consegue enviar nem receber mensagens.</p>{% endif %}
 {% if ok %}<p class="aviso ok" role="status">{{ ok }}</p>{% endif %}
 {% if erro %}<p class="aviso erro" role="alert">{{ erro }}</p>{% endif %}
 
-<p class="nota">Todos os dados do WhatsApp vêm do painel de desenvolvedor da Meta
-(<a href="https://developers.facebook.com/apps" target="_blank" rel="noopener">developers.facebook.com/apps</a>),
-no app que você criou para o WhatsApp.</p>
-
-<form method="post" action="/painel/configuracoes" class="cartao" autocomplete="off">
-  <h2>Negócio</h2>
-  <label>Nome do negócio
-    <input name="negocio_nome" value="{{ form.negocio_nome if 'negocio_nome' in form else cfg.negocio_nome }}" required maxlength="120">
-    <small>Nome do negócio que o assistente usa nas respostas ao cliente. Ex.: Pizzaria Bella Massa.</small>
-  </label>
-  <label>Telefone do atendente
-    <input name="atendente_telefone" value="{{ form.atendente_telefone if 'atendente_telefone' in form else (cfg.atendente_telefone or '') }}" inputmode="numeric" maxlength="15" placeholder="5511988887777">
-    <small>WhatsApp da pessoa que recebe o aviso quando o bot transfere uma conversa.
-      Só números, com 55 e DDD. Ex.: <code>5511988887777</code> para (11) 98888-7777.
-      Vazio = ninguém é avisado.</small>
-  </label>
-
-  <h2>WhatsApp (Meta)</h2>
-  <label>ID do número de telefone (Phone number ID)
-    <input name="whatsapp_phone_number_id" value="{{ form.whatsapp_phone_number_id if 'whatsapp_phone_number_id' in form else (cfg.whatsapp_phone_number_id or '') }}" inputmode="numeric" maxlength="40" placeholder="106540352242922">
-    <small>Identificador do número que envia as mensagens.<br>
-      <b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração da API, abaixo do número em "De".</small>
-  </label>
-  <label>ID da conta do WhatsApp Business (WABA)
-    <input name="whatsapp_waba_id" value="{{ form.whatsapp_waba_id if 'whatsapp_waba_id' in form else (cfg.whatsapp_waba_id or '') }}" inputmode="numeric" maxlength="40" placeholder="1726932942388763">
-    <small>Identificador da conta do WhatsApp Business.<br>
-      <b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração da API, logo abaixo do ID do número.</small>
-  </label>
-  <label>Token de acesso
-    <input type="password" name="whatsapp_token" autocomplete="off"
-           placeholder="{{ mascara_token or 'não configurado' }}">
-    <small>A "senha" que autoriza enviar mensagens pela API da Meta. Começa com <code>EAA</code>.<br>
-      <b>Onde:</b> Configuração da API &gt; "Token de acesso temporário" (vence em 24 h).
-      Para não vencer, gere um token permanente de Usuário do sistema no Gerenciador de Negócios.<br>
-      Deixe vazio para manter o atual.</small>
-  </label>
-  <label>Chave secreta do app (App Secret)
-    <input type="password" name="whatsapp_app_secret" autocomplete="off"
-           placeholder="{{ mascara_secret or 'não configurado' }}">
-    <small>Usada para conferir que cada mensagem recebida veio mesmo da Meta. 32 caracteres (letras a–f e números).<br>
-      <b>Onde:</b> seu app &gt; Configurações do app &gt; Básico &gt; "Chave secreta do aplicativo" &gt; Mostrar.<br>
-      Deixe vazio para manter a atual.</small>
-  </label>
-
-  <h2>Inteligência artificial</h2>
-  <label>Provedor
-    <select name="llm_provedor">
-      <option value="">Nenhum (IA desligada)</option>
-      {% set atual = form.llm_provedor if 'llm_provedor' in form else cfg.llm_provedor %}
-      {% for valor, rotulo in provedores %}
-      <option value="{{ valor.value }}"{% if atual == valor.value %} selected{% endif %}>{{ rotulo }}</option>
-      {% endfor %}
-    </select>
-    <small>Empresa de IA que vai responder seus clientes. Você usa a sua conta nela.</small>
-  </label>
-  <label>Modelo
-    <input name="llm_modelo" value="{{ form.llm_modelo if 'llm_modelo' in form else (cfg.llm_modelo or '') }}" maxlength="80" placeholder="claude-haiku-5-5">
-    <small>Nome do modelo de IA. Anthropic: <code>claude-opus-5-5</code>, <code>claude-sonnet-5-5</code> ou <code>claude-haiku-5-5</code>.
-      Outros provedores: o nome do modelo como aparece na documentação do provedor.</small>
-  </label>
-  <label>Chave de API
-    <input type="password" name="llm_chave" autocomplete="off"
-           placeholder="{{ mascara_llm or 'não configurada' }}">
-    <small>A "senha" que autoriza usar a IA na sua conta. O custo de uso é cobrado pelo provedor, na sua conta.<br>
-      <b>Onde gerar:</b> OpenAI: platform.openai.com &gt; API keys · Anthropic: console.anthropic.com &gt; API Keys ·
-      Gemini: aistudio.google.com &gt; Get API key · Groq: console.groq.com &gt; API Keys.<br>
-      Deixe vazio para manter a atual.</small>
-  </label>
-  <p class="nota"><b>Consumo do mês:</b> {{ consumo.entrada }} tokens de entrada · {{ consumo.saida }} de saída · {{ consumo.cache }} lidos do cache<br>
-    <small>Soma das respostas da IA desde o dia 1 (UTC). O valor em dinheiro aparece no painel do seu provedor.</small></p>
-  <button type="submit">Salvar</button>
-</form>
-
-<section class="cartao">
-  <h2>Testar</h2>
-  <p class="nota"><b>Testar conexão</b> confere o token e o ID do número na Meta.
-    <b>Ativar recebimento</b> liga a conta (WABA) a este app para a Meta mandar as mensagens; faça uma vez, depois de salvar.
-    <b>Testar IA</b> manda uma mensagem curta ao provedor com a chave salva.</p>
-  <div class="acoes">
-    <form method="post" action="/painel/configuracoes/testar"><button type="submit">Testar conexão</button></form>
-    <form method="post" action="/painel/configuracoes/ativar"><button type="submit">Ativar recebimento</button></form>
-    <form method="post" action="/painel/configuracoes/testar-ia"><button type="submit">Testar IA</button></form>
-  </div>
-</section>
-
-<section class="cartao">
-  <h2>Cole isto na Meta</h2>
-  <p class="nota"><b>Onde:</b> seu app &gt; Casos de uso &gt; WhatsApp &gt; Configuração &gt; Webhook &gt; Editar.
-    Depois de verificar, em "Campos do webhook" assine <b>messages</b>.</p>
-  <div class="copiavel">
-    <label for="url-webhook">URL de callback</label>
-    <input id="url-webhook" readonly value="{{ webhook_url }}">
-    <button type="button" data-copiar="url-webhook">Copiar</button>
-    <small>Endereço público do n8n (variável N8N_WEBHOOK_URL). Com o túnel gratuito ele muda a cada reinício: atualize aqui e na Meta.</small>
-  </div>
-  <div class="copiavel">
-    <label for="verify-token">Token de verificação (verify token)</label>
-    <input id="verify-token" readonly value="{{ cfg.whatsapp_verify_token }}">
-    <button type="button" data-copiar="verify-token">Copiar</button>
-    <small>Gerado por este painel. A Meta o envia uma vez para confirmar que a URL é sua; não é o token de acesso.</small>
-  </div>
-</section>
-
-<script>
-document.querySelectorAll("[data-copiar]").forEach(function (b) {
-  b.addEventListener("click", function () {
-    var v = document.getElementById(b.dataset.copiar).value;
-    navigator.clipboard.writeText(v).then(function () {
-      b.textContent = "Copiado";
-      setTimeout(function () { b.textContent = "Copiar"; }, 1500);
-    });
-  });
-});
-</script>
+{% block aba %}{% endblock %}
 {% endblock %}

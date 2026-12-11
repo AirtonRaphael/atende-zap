@@ -1,36 +1,45 @@
-{% extends "base.html" %}
+{% extends "layout.html" %}
+{% set secao = "conversas" %}
 {% block titulo %}{{ cliente.nome or cliente.telefone }}{% endblock %}
+{% block atributos_main %} class="tela-conversa"{% endblock %}
 {% block conteudo %}
-<p><a class="voltar" href="/painel">← Conversas</a></p>
+<div id="conversa" class="conversa-corpo" data-id="{{ conversa.id }}" data-status="{{ conversa.status.value }}"
+     data-ultimo="{{ mensagens[-1].id if mensagens else 0 }}">
+  {% if aviso %}<p class="aviso ok" role="status">{{ aviso }}</p>{% endif %}
+  <header class="cabecalho">
+    <div>
+      <h1>{{ cliente.nome or "Sem nome" }}</h1>
+      <p class="tel">{{ cliente.telefone }}</p>
+    </div>
+    <div class="acoes">
+      <span class="status status-{{ conversa.status.value }}" id="selo-status">{{ conversa.status.value }}</span>
+      {% if conversa.status.value == "humano" %}
+      <form method="post" action="/painel/conversas/{{ conversa.id }}/devolver-bot">
+        <button type="submit">Devolver para o bot</button>
+      </form>
+      {% endif %}
+    </div>
+  </header>
+  {% if conversa.status.value == "humano" and motivo_transferencia %}
+  <p class="nota" id="motivo-transferencia">Transferida: {{ motivo_transferencia }}.</p>
+  {% endif %}
 
-<section class="cabecalho">
-  <div>
-    <h1>{{ cliente.nome or "Sem nome" }}</h1>
-    <p class="tel">{{ cliente.telefone }}</p>
-  </div>
-  <div class="acoes">
-    <span class="status status-{{ conversa.status.value }}">{{ conversa.status.value }}</span>
-    {% if conversa.status.value == "humano" %}
-    <form method="post" action="/painel/conversas/{{ conversa.id }}/devolver-bot">
-      <button type="submit">Devolver para o bot</button>
-    </form>
+  <ol class="historico" id="historico">
+    {% include "_mensagens.html" %}
+    {% if not mensagens %}<li class="vazio" id="sem-mensagens">Sem mensagens.</li>{% endif %}
+  </ol>
+
+  <form class="rodape" id="form-envio" action="/painel/conversas/{{ conversa.id }}/mensagens" method="post">
+    <p class="aviso erro" id="erro-envio" role="alert" hidden></p>
+    <div class="linha-envio">
+      <textarea name="texto" id="texto" rows="2" maxlength="4096" required
+                placeholder="Escreva a resposta (Enter envia, Shift+Enter quebra a linha)"
+                aria-label="Mensagem para o cliente"></textarea>
+      <button type="submit" id="enviar">Enviar</button>
+    </div>
+    {% if conversa.status.value == "bot" %}
+    <p class="nota">Ao enviar, o bot é pausado nesta conversa.</p>
     {% endif %}
-  </div>
-</section>
-
-{% if conversa.status.value == "humano" %}
-<p class="aviso">O bot está pausado nesta conversa. Responda pelo WhatsApp e devolva para o bot ao terminar.</p>
-{% endif %}
-
-<ol class="historico">
-  {% for m in mensagens %}
-  <li class="msg msg-{{ m.origem.value }}">
-    <span class="autor">{{ {"cliente": "Cliente", "bot": "Bot", "humano": "Atendente"}[m.origem.value] }}</span>
-    <p>{{ m.texto }}</p>
-    <time datetime="{{ m.criado_em.isoformat() }}">{{ m.criado_em.strftime("%d/%m %H:%M") }}</time>
-  </li>
-  {% else %}
-  <li class="vazio">Sem mensagens.</li>
-  {% endfor %}
-</ol>
+  </form>
+</div>
 {% endblock %}

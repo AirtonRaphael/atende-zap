@@ -1,0 +1,80 @@
+{% extends "admin/layout.html" %}
+{% block titulo %}{{ tenant.nome }}{% endblock %}
+{% block conteudo %}
+<p><a href="/admin/tenants">&larr; Tenants</a></p>
+<h1>{{ tenant.nome }}</h1>
+<p>Slug: <code>{{ tenant.slug }}</code> · Criado em {{ tenant.criado_em.strftime("%d/%m/%Y") }}</p>
+
+{% if confirmacao %}<p class="aviso ok" role="status">{{ confirmacao }}</p>{% endif %}
+
+<section class="cartao">
+  <h2>Status</h2>
+  <p>Status atual: <span class="status status-admin-{{ tenant.status.value }}">{{ tenant.status.value }}</span></p>
+  {% if trial_expira_em %}
+  <p class="nota{% if trial_expirado %} texto-aviso{% endif %}">
+    {% if trial_expirado %}Trial expirado em {{ trial_expira_em.strftime("%d/%m/%Y") }}.
+    {% else %}Trial expira em {{ trial_expira_em.strftime("%d/%m/%Y") }}.{% endif %}
+  </p>
+  {% endif %}
+  <form method="post" action="/admin/tenants/{{ tenant.id }}/status">
+    <label>Mudar status para
+      <select name="status">
+        {% for valor in status_opcoes %}
+        <option value="{{ valor }}"{% if valor == tenant.status.value %} selected{% endif %}>{{ valor }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit">Salvar status</button>
+  </form>
+</section>
+
+<section class="cartao">
+  <h2>Atividade</h2>
+  <ul class="cartoes-status">
+    <li><strong>{{ atividade.n_conversas }}</strong><span>Conversas</span></li>
+    <li><strong>{{ atividade.n_mensagens }}</strong><span>Mensagens</span></li>
+    <li><strong>{{ atividade.aprendizados_pendentes }}</strong><span>Aprendizados pendentes</span></li>
+  </ul>
+  <p class="nota">
+    {% if atividade.ultima_atividade %}Última atividade em {{ atividade.ultima_atividade.strftime("%d/%m/%Y %H:%M") }}.
+    {% else %}Nenhuma conversa ainda.{% endif %}
+  </p>
+</section>
+
+<section class="cartao">
+  <h2>Usuários</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>E-mail</th><th>Ativo</th></tr></thead>
+      <tbody>
+        {% for u in usuarios %}
+        <tr><td>{{ u.email }}</td><td>{{ "sim" if u.ativo else "não" }}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="cartao cartao-perigo">
+  <h2>Excluir tenant</h2>
+  <p class="nota">Apaga o tenant e todos os dados ligados a ele (conversas, mensagens, clientes,
+    configurações). <b>Não tem como desfazer.</b></p>
+  <p class="nota">Slug: <code>{{ tenant.slug }}</code></p>
+  <form method="post" action="/admin/tenants/{{ tenant.id }}/excluir" id="form-excluir-tenant">
+    <label>Digite o slug para confirmar
+      <input type="text" name="slug" id="confirmar-slug" autocomplete="off" placeholder="{{ tenant.slug }}">
+    </label>
+    <button type="submit" id="botao-excluir-tenant" class="botao-perigo" disabled>Excluir definitivamente</button>
+  </form>
+</section>
+<script>
+(function () {
+  var campo = document.getElementById("confirmar-slug");
+  var botao = document.getElementById("botao-excluir-tenant");
+  var slug = {{ tenant.slug | tojson }};
+  campo.addEventListener("input", function () {
+    botao.disabled = campo.value.trim().toLowerCase() !== slug;
+  });
+})();
+</script>
+{% endblock %}

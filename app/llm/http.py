@@ -21,9 +21,13 @@ def _motivo_400(resposta: httpx.Response) -> str:
     return ""
 
 
-def _post(client: httpx.Client, url: str, payload: dict, provedor: str) -> dict:
+def _post(
+    client: httpx.Client, url: str, payload: dict, provedor: str, timeout: float | None = None
+) -> dict:
     try:
-        r = client.post(url, json=payload)
+        r = client.post(url, json=payload) if timeout is None else client.post(
+            url, json=payload, timeout=timeout
+        )
         r.raise_for_status()
         return r.json()
     except httpx.TimeoutException as e:
@@ -109,6 +113,8 @@ class OpenAICompativelLLM:
         self.max_tokens = max_tokens
         # vira True quando o modelo recusa reasoning_effort (gpt-4o, gemini 2.0...)
         self._sem_esforco = False
+        # vira True quando o provedor/modelo recusa response_format (modo JSON)
+        self._sem_json = False
         self._client = client or httpx.Client(
             base_url=url, timeout=timeout, headers={"Authorization": f"Bearer {api_key}"}
         )
@@ -133,24 +139,39 @@ class OpenAICompativelLLM:
             payload["reasoning_effort"] = "low"
         return payload
 
-    def _enviar(self, montar) -> dict:
+    def _enviar(self, montar, timeout: float | None = None) -> dict:
         """POST /chat/completions; se o modelo recusar reasoning_effort, refaz uma vez sem ele."""
         try:
-            return _post(self._client, "/chat/completions", montar(), self.nome)
+            return _post(self._client, "/chat/completions", montar(), self.nome, timeout)
         except EsforcoRecusado:
             self._sem_esforco = True
-            return _post(self._client, "/chat/completions", montar(), self.nome)
+            return _post(self._client, "/chat/completions", montar(), self.nome, timeout)
 
     def conversar(
-        self, mensagens: Mensagens, ferramentas: list[dict[str, Any]], so_texto: bool = False
+        self,
+        mensagens: Mensagens,
+        ferramentas: list[dict[str, Any]],
+        so_texto: bool = False,
+        limite_seg: float | None = None,
+        formato_json: bool = False,
     ) -> RespostaLLM:
         def montar() -> dict:
-            payload = {**self._payload(mensagens), "tools": ferramentas}
-            if so_texto:
-                payload["tool_choice"] = "none"
+            payload = self._payload(mensagens)
+            if ferramentas:  # lista vazia é recusada por alguns provedores
+                payload = {**payload, "tools": ferramentas}
+                if so_texto:
+                    payload["tool_choice"] = "none"
+            if formato_json and not self._sem_json:
+                payload["response_format"] = {"type": "json_object"}
             return payload
 
-        dados = self._enviar(montar)
+        try:
+            dados = self._enviar(montar, limite_seg)
+        except LLMError as e:
+            if not (formato_json and not self._sem_json and "HTTP 400" in str(e)):
+                raise
+            self._sem_json = True  # o modelo não aceita modo JSON: refaz sem ele e lembra
+            dados = self._enviar(montar, limite_seg)
         try:
             mensagem = dados["choices"][0]["message"]
             usage = dados.get("usage")

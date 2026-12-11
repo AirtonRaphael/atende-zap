@@ -9,14 +9,18 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.api.deps import criar_whatsapp, get_whatsapp_http
+from app.api.deps import criar_whatsapp, exigir_tenant_ativo_slug, get_tenant_por_slug, get_whatsapp_http
 from app.core.config import settings
 from app.core.cripto import ChaveAusente, SegredoIlegivel
 from app.db.session import get_session
 from app.integrations.whatsapp import WhatsAppError, assinatura_valida
+from app.models.tenant import StatusTenant, Tenant
 from app.services import configuracao
 
 router = APIRouter(prefix="/whatsapp", tags=["whatsapp"])
+SessionDep = Annotated[Session, Depends(get_session)]
+TenantSlugDep = Annotated[Tenant, Depends(get_tenant_por_slug)]
+TenantAtivoDep = Annotated[Tenant, Depends(exigir_tenant_ativo_slug)]
 
 
 class VerificarIn(BaseModel):
@@ -29,9 +33,13 @@ class EnviarIn(BaseModel):
     texto: str = Field(min_length=1, max_length=4096)
 
 
-@router.post("/webhook/verificar")
-def verificar(dados: VerificarIn, session: Annotated[Session, Depends(get_session)]):
-    cfg = configuracao.obter(session)
+@router.post("/webhook/{tenant_slug}/verificar")
+def verificar(dados: VerificarIn, session: SessionDep, tenant: TenantSlugDep):
+    # Suspenso: também devolve "inválido", silenciosamente (sem 403) — a Meta chama isto só
+    # na configuração do webhook, mas não há motivo para expor o status do tenant aqui.
+    if tenant.status == StatusTenant.suspenso:
+        return {"valido": False}
+    cfg = configuracao.obter(session, tenant.id)
     esperado = cfg.whatsapp_verify_token
     valido = (
         dados.modo == "subscribe"
@@ -41,14 +49,20 @@ def verificar(dados: VerificarIn, session: Annotated[Session, Depends(get_sessio
     return {"valido": valido}
 
 
-@router.post("/webhook/validar")
+@router.post("/webhook/{tenant_slug}/validar")
 async def validar(
     request: Request,
-    session: Annotated[Session, Depends(get_session)],
+    session: SessionDep,
+    tenant: TenantSlugDep,
     x_hub_signature_256: Annotated[str | None, Header()] = None,
 ):
     corpo = await request.body()
-    cfg = configuracao.obter(session)
+    # Meta reenvia em loop se receber erro: tenant suspenso responde 200 "inválido" mesmo assim.
+    if tenant.status == StatusTenant.suspenso:
+        return {
+            "valida": False, "body": None, "atendente_telefone": "", "painel_url": settings.painel_url,
+        }
+    cfg = configuracao.obter(session, tenant.id)
     try:
         segredo = configuracao.app_secret(cfg)
     except (SegredoIlegivel, ChaveAusente):
@@ -70,14 +84,15 @@ async def validar(
     }
 
 
-@router.post("/enviar")
+@router.post("/{tenant_slug}/enviar")
 def enviar(
     dados: EnviarIn,
-    session: Annotated[Session, Depends(get_session)],
+    session: SessionDep,
+    tenant: TenantAtivoDep,
     http: Annotated[httpx.Client | None, Depends(get_whatsapp_http)],
 ):
     try:
-        cliente = criar_whatsapp(configuracao.obter(session), http)
+        cliente = criar_whatsapp(configuracao.obter(session, tenant.id), http)
         wamid = cliente.enviar_texto(dados.telefone, dados.texto)
     except WhatsAppError as e:
         return JSONResponse({"erro": e.mensagem}, status_code=502)

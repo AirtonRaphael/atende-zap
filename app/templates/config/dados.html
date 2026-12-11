@@ -1,0 +1,63 @@
+{% extends "configuracoes.html" %}
+{% block aba %}
+<p class="nota">Estes dados são a <b>fonte oficial</b> do atendente virtual: ele vale mais do que o texto livre da aba Informações. Se um campo ficar vazio e o cliente perguntar por ele, o atendente transfere a conversa para uma pessoa em vez de inventar.</p>
+
+<form method="post" action="/painel/configuracoes/dados/fatos" class="cartao" autocomplete="off">
+  <h2>Endereço e contato</h2>
+  <p class="nota">Onde o negócio fica e como falar com ele. O bot copia estes dados exatamente como estão escritos.<br>
+    <b>Onde:</b> aqui mesmo. Deixe em branco o que não se aplica. O botão "Salvar dados", ao final de "Pagamento e políticas", grava as duas seções.</p>
+  {% for c in fatos_campos if c.secao == 'contato' %}
+  <label>{{ c.rotulo }}
+    {% if c.multilinha %}<textarea name="fato_{{ c.chave }}" rows="2" maxlength="{{ c.maximo }}">{{ c.valor }}</textarea>
+    {% else %}<input name="fato_{{ c.chave }}" value="{{ c.valor }}" maxlength="{{ c.maximo }}">{% endif %}
+    <small>{{ c.ajuda }}</small>
+  </label>
+  {% endfor %}
+  <h2>Pagamento e políticas</h2>
+  <p class="nota">Como o cliente paga e as regras do negócio.<br>
+    <b>Onde:</b> aqui mesmo. Escreva do jeito que o bot deve responder ao cliente.</p>
+  {% for c in fatos_campos if c.secao == 'politicas' %}
+  <label>{{ c.rotulo }}
+    {% if c.multilinha %}<textarea name="fato_{{ c.chave }}" rows="2" maxlength="{{ c.maximo }}">{{ c.valor }}</textarea>
+    {% else %}<input name="fato_{{ c.chave }}" value="{{ c.valor }}" maxlength="{{ c.maximo }}">{% endif %}
+    <small>{{ c.ajuda }}</small>
+  </label>
+  {% endfor %}
+  <button type="submit">Salvar dados</button>
+</form>
+
+<form method="post" action="/painel/configuracoes/dados/horario" class="cartao horario" autocomplete="off">
+  <h2>Horário de funcionamento</h2>
+  <p class="nota">Dias e horários em que o negócio atende. O bot informa este horário aos clientes e a agenda só oferece horários dentro dele. Vale assim que você salvar, sem precisar publicar.<br>
+    <b>Onde:</b> aqui mesmo. Desmarque "Aberto" nos dias em que não atende.</p>
+  {% for l in horario_linhas %}
+  <div class="dia-horario">
+    <label class="aberto"><b>{{ l.nome }}</b> <input type="checkbox" name="aberto_{{ l.i }}" value="1"{% if l.aberto %} checked{% endif %}> Aberto</label>
+    <label>Abre <input type="time" name="abre_{{ l.i }}" value="{{ l.abre }}"></label>
+    <label>Fecha <input type="time" name="fecha_{{ l.i }}" value="{{ l.fecha }}"></label>
+  </div>
+  {% endfor %}
+  <button type="submit">Salvar horário</button>
+</form>
+
+<form method="post" action="/painel/configuracoes/dados/servicos" class="cartao" autocomplete="off">
+  <h2>Serviços</h2>
+  <p class="nota">Cada serviço com preço e duração. A duração define o tamanho do horário na agenda e o preço é o que o bot informa. Só o que estiver nesta lista pode ser agendado pelo bot; pedidos de outros serviços vão para uma pessoa. Sem preço, o bot diz "sob consulta".<br>
+    <b>Onde:</b> aqui mesmo. Para adicionar, preencha uma linha vazia; para remover, apague o nome; para pausar, desmarque "Ativo". Duração de {{ duracao_min }} a {{ duracao_max }} minutos.</p>
+  <div class="servicos-lista">
+    <div class="servico-linha servico-cabecalho" aria-hidden="true">
+      <span>Nome</span><span>Preço (R$)</span><span>Duração (min)</span><span>Descrição curta</span><span>Ativo</span>
+    </div>
+    {% for l in servicos_linhas %}
+    <div class="servico-linha">
+      <input name="s_nome_{{ l.i }}" value="{{ l.nome }}" maxlength="120" aria-label="Nome do serviço {{ loop.index }}" placeholder="Nome">
+      <input name="s_preco_{{ l.i }}" value="{{ l.preco }}" inputmode="decimal" maxlength="14" aria-label="Preço em reais do serviço {{ loop.index }}" placeholder="120,00 ou vazio">
+      <input name="s_duracao_{{ l.i }}" value="{{ l.duracao }}" inputmode="numeric" maxlength="3" aria-label="Duração em minutos do serviço {{ loop.index }}">
+      <input name="s_desc_{{ l.i }}" value="{{ l.desc }}" maxlength="300" aria-label="Descrição do serviço {{ loop.index }}" placeholder="Descrição (opcional)">
+      <label class="ativo"><input type="checkbox" name="s_ativo_{{ l.i }}" value="1"{% if l.ativo %} checked{% endif %}> Ativo</label>
+    </div>
+    {% endfor %}
+  </div>
+  <button type="submit">Salvar serviços</button>
+</form>
+{% endblock %}

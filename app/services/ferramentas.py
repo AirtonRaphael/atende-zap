@@ -4,7 +4,6 @@ O telefone nunca é argumento: o agendamento é sempre do cliente da conversa.
 Toda falha vira {"erro": ...}; `executar` nunca levanta. Erro inesperado desfaz a
 transação aberta (a mensagem do cliente já foi gravada por `conversa.processar`).
 """
-import difflib
 import json
 import logging
 from dataclasses import dataclass
@@ -16,8 +15,16 @@ from sqlalchemy.orm import Session
 from app.core.config import settings
 from app.integrations.calendario import CalendarClient, CalendarError
 from app.llm import ChamadaFerramenta
-from app.services import conhecimento
-from app.services.agenda import HorarioIndisponivel, HorarioInvalido, agendar, horarios_livres
+from app.services import horario, servicos
+from app.services.agenda import (
+    HorarioIndisponivel,
+    HorarioInvalido,
+    agendar,
+    como_utc,
+    horarios_livres,
+    motivo_sem_horarios,
+)
+from app.services.conhecimento import normalizar
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +32,7 @@ log = logging.getLogger(__name__)
 @dataclass
 class Contexto:
     session: Session
+    tenant_id: int
     calendario: CalendarClient
     telefone: str
     nome: str | None
@@ -48,41 +56,40 @@ def _ferramenta(nome: str, descricao: str, props: dict, obrigatorios: list[str])
     }
 
 
+_SERVICO = {
+    "type": "string",
+    "description": "Nome do serviço, exatamente como na lista de serviços",
+}
+
 FERRAMENTAS: list[dict] = [
     _ferramenta(
         "consultar_horarios",
-        "Lista os horários livres para agendamento em um dia.",
-        {"data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"}},
-        ["data"],
+        "Lista os horários livres para agendar um serviço (a duração vem do cadastro), em um dia. "
+        "Se vier vazio, o resultado traz o 'motivo' (e, para dia fechado, os 'dias_abertos').",
+        {
+            "data": {"type": "string", "description": "Dia no formato AAAA-MM-DD"},
+            "servico": _SERVICO,
+        },
+        ["data", "servico"],
     ),
     _ferramenta(
         "agendar",
-        "Agenda um horário para o cliente desta conversa.",
+        "Agenda um serviço do cadastro para o cliente desta conversa.",
         {
             "data_hora": {
                 "type": "string",
                 "description": "AAAA-MM-DDTHH:MM, horário local",
             },
+            "servico": _SERVICO,
             "nome": {"type": "string", "description": "Nome do cliente"},
         },
-        ["data_hora"],
+        ["data_hora", "servico"],
     ),
     _ferramenta(
         "transferir_para_humano",
         "Transfere a conversa para um atendente humano.",
         {"motivo": {"type": "string", "description": "Motivo da transferência"}},
         ["motivo"],
-    ),
-    _ferramenta(
-        "consultar_informacoes",
-        "Abre um assunto do índice de informações do negócio e devolve o que está cadastrado.",
-        {
-            "caminho": {
-                "type": "string",
-                "description": "Caminho do assunto no índice, ex.: Serviços > Limpeza de pele",
-            }
-        },
-        ["caminho"],
     ),
 ]
 
@@ -98,13 +105,54 @@ def _texto(args: dict, chave: str) -> str:
     return valor.strip()
 
 
+class _ServicoNaoEncontrado(Exception):
+    """O modelo errou o nome do serviço: vira resposta da ferramenta, não falha."""
+
+    def __init__(self, nomes: list[str]) -> None:
+        self.nomes = nomes
+
+
+def _servico(ctx: Contexto, args: dict) -> servicos.Servico:
+    nome = _texto(args, "servico")
+    achado = servicos.buscar(ctx.session, ctx.tenant_id, nome)
+    if achado is None:
+        proximos = servicos.sugestoes(ctx.session, ctx.tenant_id, nome)
+        raise _ServicoNaoEncontrado(
+            proximos or [s.nome for s in servicos.listar(ctx.session, ctx.tenant_id)]
+        )
+    return achado
+
+
+def _forma(nome: str) -> str:
+    """Nome sem acento, caixa nem espaços repetidos, para comparar com o catálogo."""
+    return normalizar(" ".join(nome.split()))
+
+
 def _consultar(ctx: Contexto, args: dict) -> dict:
     try:
         dia = date.fromisoformat(_texto(args, "data"))
     except ValueError:
         raise _ArgumentoInvalido("Data inválida, use AAAA-MM-DD") from None
-    livres = horarios_livres(ctx.session, ctx.calendario, dia, agora=ctx.agora)
-    return {"data": dia.isoformat(), "livres": [h.strftime("%H:%M") for h in livres]}
+    servico = _servico(ctx, args)
+    duracao = servico.duracao_min
+    livres = horarios_livres(
+        ctx.session, ctx.tenant_id, ctx.calendario, dia, duracao, agora=ctx.agora
+    )
+    resposta: dict = {
+        "data": dia.isoformat(), "servico": servico.nome, "duracao_min": duracao,
+        "livres": [h.strftime("%H:%M") for h in livres],
+    }
+    if not livres:
+        # sem isto o modelo vê só "[]" e diz "verifiquei e não há horários" até para dia fechado
+        motivo = motivo_sem_horarios(
+            ctx.session, ctx.tenant_id, ctx.calendario, dia, ctx.agora, livres=livres,
+            duracao_min=duracao,
+        )
+        resposta["motivo"] = motivo or "sem vagas"
+        if motivo == "dia fechado":
+            abertos = horario.obter(ctx.session, ctx.tenant_id).abertos()
+            resposta["dias_abertos"] = [horario.NOMES_DIAS[d] for d in abertos]
+    return resposta
 
 
 def _agendar(ctx: Contexto, args: dict) -> dict:
@@ -112,12 +160,38 @@ def _agendar(ctx: Contexto, args: dict) -> dict:
         inicio = datetime.strptime(_texto(args, "data_hora"), "%Y-%m-%dT%H:%M")
     except ValueError:
         raise _ArgumentoInvalido("Data e hora inválidas, use AAAA-MM-DDTHH:MM") from None
+    servico = _servico(ctx, args)
+    if _forma(_texto(args, "servico")) != _forma(servico.nome):
+        # o nome não é o do catálogo (busca por aproximação): nada é reservado até o cliente
+        # confirmar o serviço resolvido, que o modelo então passa com o nome exato
+        return {
+            "pedido_difere": True, "servico": servico.nome, "duracao_min": servico.duracao_min,
+            "preco": servicos.preco_texto(servico),
+            "instrucao": (
+                f"Nada foi reservado. Confirme com o cliente que o serviço é '{servico.nome}' "
+                "(com a duração e o preço) e chame agendar de novo com este nome exato."
+            ),
+        }
     inicio = inicio.replace(tzinfo=ZoneInfo(settings.agenda_fuso))
     nome = args.get("nome")
     nome = nome.strip() if isinstance(nome, str) and nome.strip() else ctx.nome
-    agendar(ctx.session, ctx.calendario, ctx.telefone, inicio, nome=nome, agora=ctx.agora)
+    # a idempotência (pedido repetido do mesmo cliente) é de `agenda.agendar`
+    reserva = agendar(
+        ctx.session, ctx.tenant_id, ctx.calendario, ctx.telefone, inicio, nome=nome,
+        duracao_min=servico.duracao_min, servico=servico.nome, agora=ctx.agora,
+    )
+    ag = reserva.agendamento
     ctx.agendado = inicio
-    return {"ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M")}
+    fuso = ZoneInfo(settings.agenda_fuso)
+    fim = como_utc(ag.fim).astimezone(fuso)
+    resposta: dict = {
+        "ok": True, "inicio": inicio.strftime("%d/%m/%Y às %H:%M"), "fim": fim.strftime("%H:%M"),
+        "servico": ag.servico or servico.nome,
+        "duracao_min": int((como_utc(ag.fim) - como_utc(ag.inicio)).total_seconds() // 60),
+    }
+    if not reserva.criado:  # o modelo repetiu o pedido: confirma a reserva que já existe
+        resposta["ja_agendado"] = True
+    return resposta
 
 
 def _transferir(ctx: Contexto, args: dict) -> dict:
@@ -125,39 +199,10 @@ def _transferir(ctx: Contexto, args: dict) -> dict:
     return {"ok": True}
 
 
-CAMINHOS_PROXIMOS = 5
-
-
-def _consultar_informacoes(ctx: Contexto, args: dict) -> dict:
-    caminho = _texto(args, "caminho")
-    arvore = conhecimento.ler(ctx.session, conhecimento.PUBLICADO)
-    no = conhecimento.abrir(arvore, caminho)
-    todos = conhecimento.caminhos(arvore)
-    por_normalizado = {conhecimento.normalizar(c): c for c in todos}
-    if no is None:
-        proximos = difflib.get_close_matches(
-            conhecimento.normalizar(caminho), list(por_normalizado), n=CAMINHOS_PROXIMOS,
-            cutoff=0.4,
-        )
-        return {
-            "erro": "Assunto não encontrado",
-            "caminhos_proximos": [por_normalizado[p] for p in proximos],
-        }
-    partes = [p.strip() for p in caminho.split(conhecimento.SEPARADOR.strip()) if p.strip()]
-    normal = conhecimento.SEPARADOR.join(conhecimento.normalizar(p) for p in partes)
-    canonico = por_normalizado.get(normal, caminho)
-    return {
-        "caminho": canonico,
-        "conteudo": no.conteudo,
-        "subtopicos": [canonico + conhecimento.SEPARADOR + f.titulo for f in no.filhos],
-    }
-
-
 _EXECUTORES = {
     "consultar_horarios": _consultar,
     "agendar": _agendar,
     "transferir_para_humano": _transferir,
-    "consultar_informacoes": _consultar_informacoes,
 }
 
 
@@ -174,6 +219,8 @@ def executar(ctx: Contexto, chamada: ChamadaFerramenta) -> str:
         return _json(funcao(ctx, args))
     except _ArgumentoInvalido as e:
         return _json({"erro": str(e)})
+    except _ServicoNaoEncontrado as e:
+        return _json({"erro": "Serviço não encontrado", "servicos": e.nomes})
     except (HorarioInvalido, HorarioIndisponivel) as e:
         return _json({"erro": str(e)})
     except CalendarError:
